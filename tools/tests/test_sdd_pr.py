@@ -4028,8 +4028,10 @@ class TestBoard(RepoCase):
         data = json.loads(out)
         self.assertEqual((1, "board"), (data["schema_version"], data["command"]))
         x, y = data["branches"]
-        self.assertEqual(("feat/x", "main", HEAD[:7], 1, "/src/app-wt/x", None),
-                         (x["branch"], x["base"], x["last_reviewed"], x["passes"], x["worktree"], x["notes"]))
+        self.assertEqual(("feat/x", "main", HEAD[:7], "/src/app-wt/x", None),
+                         (x["branch"], x["base"], x["last_reviewed"], x["worktree"], x["notes"]))
+        self.assertEqual([{"sha": HEAD[:7], "date": "2026-09-30", "agent": "claude", "reviewers": "go-reviewer (1 of 1)"}],
+                         x["passes"])
         self.assertEqual({"critical": 0, "important": 1, "outside": 0, "suggestions": 0}, x["open"])
         self.assertEqual(("fix/y", None, str(notes.resolve())), (y["branch"], y["worktree"], str(Path(y["notes"]).resolve())))
         self.assertEqual(1, y["open"]["suggestions"])

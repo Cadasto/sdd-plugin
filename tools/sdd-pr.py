@@ -2129,7 +2129,7 @@ def cmd_board(session: Session, args) -> int:
         notes = os.path.join(deliver, name)
         counts = {s: len([f for f in fs.blocking if f.severity == s]) for s in BLOCKING}
         entry.update(branch=branch, base=fs.base or None, last_reviewed=fs.last_reviewed_sha(),
-                     passes=len(fs.passes), worktree=worktree_of(session.root, branch) or None,
+                     passes=[pass_data(*r) for r in fs.passes], worktree=worktree_of(session.root, branch) or None,
                      notes=os.path.abspath(notes) if os.path.exists(notes) else None,
                      open={"critical": counts["critical"], "important": counts["important"],
                            "outside": len(fs.outside), "suggestions": len(fs.suggestions)})
