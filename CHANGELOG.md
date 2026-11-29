@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Tools: `sdd-pr status --json` prints the status report's facts as JSON with `schema_version`; the text report is unchanged.
+- Tools: `sdd-pr board [--json]` lists every branch of the clone with a findings file, its last pass and open counts, from the files alone.
+- References: `review.md` § The tool documents `status --json`, `board` and the `schema_version` rule.
+- Scripts: the word limit for `references/review.md` rises from 3070 to 3110.
+
 ## [0.19.0] - 2026-11-21
 
 Python 3.11, draft pull requests and amending in place. `sdd-check` and `sdd-pr` need Python 3.11 or newer; on an older one, such as macOS's stock `python3`, each prints one line naming it and exits 2. `/sdd-deliver` opens every pull request as a draft and `/sdd-close` marks it ready when it pushes the close-out, so a CI that skips drafts runs once per pull request, on the commit about to merge. A change amends the sentence that holds its topic in place, and a new ADR records only a decision no ADR or specification section covers. `sdd-check` changed, so re-vendor it. Moving a repository from 0.18.x is described in `docs/upgrading.md`.

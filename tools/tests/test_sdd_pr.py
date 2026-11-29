@@ -388,6 +388,55 @@ class TestStatus(RepoCase):
             self.assertEqual(2, code, command)
             self.assertIn("no forge configured", err)
 
+    def test_status_json_carries_the_text_reports_facts(self):
+        self.descriptor(forge="none")
+        self.findings(FILE_OPEN_IMPORTANT)
+        routes = git_routes(names="")
+        routes.insert(0, (git("rev-parse", "--verify", "--quiet"), HEAD + "\n"))
+        self.use(routes)
+        code, text, _ = self.run_main("status")
+        self.assertEqual(0, code)
+        code, out, err = self.run_main("status", "--json")
+        self.assertEqual(0, code, err)
+        data = json.loads(out)
+        self.assertEqual(1, data["schema_version"])
+        self.assertEqual("status", data["command"])
+        self.assertEqual(("feat/x", "main", HEAD), (data["branch"], data["base"], data["head"]))
+        self.assertEqual(HEAD[:7], data["last_reviewed"])
+        self.assertEqual({"critical": 0, "important": 1, "outside": 0, "suggestions": 0}, data["open"])
+        self.assertEqual(("no", ["1 important open"], "/sdd-triage"), (data["mergeable"], data["reasons"], data["next"]))
+        # The verdict the text prints is the one the JSON carries.
+        self.assertIn("Mergeable: no — 1 important open\nNext: /sdd-triage", text)
+        [finding] = data["findings"]
+        self.assertEqual(("important", "a.go", "5", False, "claude"),
+                         (finding["severity"], finding["path"], finding["line"], finding["outside"], finding["by"]))
+        self.assertIn("#%s " % finding["key"], text)
+        self.assertEqual("none", data["forge"]["name"])
+        self.assertIsNone(data["forge"]["pr"])
+        self.assertTrue(os.path.isabs(data["findings_file"]))
+        self.assertEqual([{"sha": HEAD[:7], "date": "2026-09-30", "agent": "claude", "reviewers": "go-reviewer (1 of 1)"}],
+                         data["passes"])
+        # can-fail control: without --json the output is the text report, not JSON.
+        self.assertTrue(text.startswith("branch feat/x · base main"), text)
+
+    def test_status_json_on_a_forge(self):
+        self.descriptor(forge="github")
+        self.findings(FILE_CLEAN)
+        threads = [gh_thread(101, "a.go", 3, "please rename")]
+        reviewed_at_head = (git("rev-parse", "--verify", "--quiet"), HEAD + "\n")
+        self.use([reviewed_at_head] + git_routes() + self._gh_routes(draft=True, threads=threads))
+        code, out, err = self.run_main("status", "--json")
+        self.assertEqual(0, code, err)
+        data = json.loads(out)
+        forge = data["forge"]
+        self.assertEqual(("github", True, None), (forge["name"], forge["reachable"], forge["error"]))
+        self.assertEqual({"number": 7, "state": "open", "draft": True, "url": "https://github.com/o/r/pull/7"}, forge["pr"])
+        self.assertEqual(1, forge["unknown_threads"])
+        self.assertEqual("no", data["mergeable"])
+        self.assertIn("1 unresolved threads not open in the file", data["reasons"])
+        self.assertIn("the pull request is a draft", data["reasons"])
+        self.assertEqual("sdd-pr pull --pr 7", data["next"])
+
     def test_no_forge_is_file_only(self):
         # An unrecognised remote under forge: auto is no forge at all.
         self.descriptor(forge="auto")
@@ -3955,6 +4004,62 @@ class TestCommandLine(RepoCase):
         with self.assertRaises(sdd_pr.CliError) as caught:
             self._orig(["sdd-pr-no-such-program-xyz"])
         self.assertIn("sdd-pr-no-such-program-xyz", str(caught.exception))
+
+
+class TestBoard(RepoCase):
+    WORKTREES = ("worktree /src/app\nHEAD %s\nbranch refs/heads/main\n\n"
+                 "worktree /src/app-wt/x\nHEAD %s\nbranch refs/heads/feat/x\n" % (MB, HEAD))
+
+    def routes(self, branch="main"):
+        routes = git_routes(branch=branch)
+        routes.insert(0, (git("worktree", "list"), self.WORKTREES))
+        return routes
+
+    def test_board_lists_every_branch_from_the_files_alone(self):
+        self.descriptor(forge="github")
+        self.findings(FILE_OPEN_IMPORTANT)
+        self.findings(FILE_CLEAN.replace("feat/x", "fix/y"), branch="fix/y")
+        notes = self.root / ".git" / "sdd" / "deliver" / "fix--y.md"
+        notes.parent.mkdir(parents=True)
+        notes.write_text("# notes\n", encoding="utf-8")
+        fake = self.use(self.routes())
+        code, out, err = self.run_main("board", "--json")
+        self.assertEqual(0, code, err)
+        data = json.loads(out)
+        self.assertEqual((1, "board"), (data["schema_version"], data["command"]))
+        x, y = data["branches"]
+        self.assertEqual(("feat/x", "main", HEAD[:7], 1, "/src/app-wt/x", None),
+                         (x["branch"], x["base"], x["last_reviewed"], x["passes"], x["worktree"], x["notes"]))
+        self.assertEqual({"critical": 0, "important": 1, "outside": 0, "suggestions": 0}, x["open"])
+        self.assertEqual(("fix/y", None, str(notes.resolve())), (y["branch"], y["worktree"], str(Path(y["notes"]).resolve())))
+        self.assertEqual(1, y["open"]["suggestions"])
+        self.assertTrue(os.path.isabs(x["findings_file"]))
+        # It never asks the forge, and writes nothing.
+        self.assertFalse([a for a, _ in fake.calls if a[0] in ("gh", "az")])
+        self.assertEqual(FILE_OPEN_IMPORTANT, self.read_findings())
+
+    def test_board_text_and_an_unreadable_file(self):
+        self.descriptor(forge="none")
+        self.findings(FILE_OPEN_IMPORTANT)
+        self.findings("not a findings file\n", branch="broken")
+        self.use(self.routes())
+        code, out, err = self.run_main("board")
+        self.assertEqual(0, code, err)
+        self.assertIn("broken · unreadable: line 1: unexpected text", out)
+        self.assertIn("feat/x · last reviewed %s · open: 0 critical, 1 important · outside the change: 0 · "
+                      "suggestions: 0 · worktree /src/app-wt/x" % HEAD[:7], out)
+        # can-fail control: one unreadable file is reported in its row, and the JSON keeps the others.
+        data = json.loads(self.run_main("board", "--json")[1])
+        self.assertEqual(["broken", "feat/x"], [b["branch"] for b in data["branches"]])
+        self.assertIn("error", data["branches"][0])
+
+    def test_board_runs_on_a_detached_head_and_with_no_files(self):
+        self.descriptor(forge="none")
+        self.use(self.routes(branch="HEAD"))
+        code, out, err = self.run_main("board", "--json")
+        self.assertEqual(0, code, err)
+        self.assertEqual([], json.loads(out)["branches"])
+        self.assertTrue(self.nothing_written())
 
 
 if __name__ == "__main__":

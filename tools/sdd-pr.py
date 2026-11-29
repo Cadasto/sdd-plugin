@@ -44,6 +44,9 @@ __version__ = "0.19.0"
 
 SEVERITIES = ("critical", "important", "suggestion")
 BLOCKING = ("critical", "important")
+#: The major versions of `status --json` and `board --json`; a field removed or changed in meaning bumps one.
+STATUS_SCHEMA = 1
+BOARD_SCHEMA = 1
 SEP = " · "
 FIELD_KEYS = ("evidence", "fix", "by", "forge", "comment", "declined", "deferred")
 FLAGS = ("unanchored", "mirrored", "outside")
@@ -1467,8 +1470,8 @@ class Session:
                                     % (args.branch, checked or "detached HEAD", self.head[:7],
                                        elsewhere(self.root, args.branch, getattr(args, "command", ""))))
         self.branch = args.branch or checked
-        if not self.branch and getattr(args, "command", "") == "clean":
-            self.branch = DETACHED  # clean names its branch, or reads it from --pr
+        if not self.branch and getattr(args, "command", "") in ("clean", "board"):
+            self.branch = DETACHED  # clean names its branch, or reads it from --pr; board reads every branch
         if not self.branch:
             raise CliError("detached HEAD; pass --branch")
         # Moved: the forge of the checkout the command started in, which read the pull request; its reads are kept.
@@ -1933,8 +1936,33 @@ def cmd_start(session: Session, args) -> int:
     return 0
 
 
+def finding_data(finding: Finding) -> dict:
+    """One open line or suggestion as `status --json` and `board --json` give it."""
+    return {"key": key_of(finding), "status": finding.status,
+            "severity": None if finding.status == "suggestion" else finding.severity,
+            "path": finding.path, "line": finding.line or None, "text": finding.text,
+            "outside": "outside" in finding.flags, "by": finding.fields.get("by"), "forge": finding.fields.get("forge")}
+
+
+def pass_data(sha: str, date: str, agent: str, reviewers: str) -> dict:
+    return {"sha": sha, "date": date, "agent": agent, "reviewers": reviewers}
+
+
 def cmd_status(session: Session, args) -> int:
+    """The text report, or with --json the same facts for a program (references/review.md § The tool)."""
+    lines, data = status_report(session)
+    if getattr(args, "json", False):
+        print(json.dumps(data, indent=2, sort_keys=True))
+    else:
+        for line in lines:
+            print(line)
+    return 0
+
+
+def status_report(session: Session) -> Tuple[List[str], dict]:
     fs = session.fs
+    out: List[str] = []
+    say = out.append
     pr, unreachable = None, ""
     if session.forge.name != "none":
         try:
@@ -1953,28 +1981,52 @@ def cmd_status(session: Session, args) -> int:
     # A fix that wrote a MUST is reviewed like code (review.md § Passes); any other document change, the
     # close-out's own commit among them, steers nothing.
     review_due = code_changed or bool(binding_lines(session.root, start, files["documents"], binding_homes(session.data)))
-    print("branch %s · base %s · head %s · last reviewed %s (%s since)"
-          % (session.branch, session.base(), session.head[:7], (last or "none")[:7], since))
-    print("findings: %s" % session.path)
+    say("branch %s · base %s · head %s · last reviewed %s (%s since)"
+        % (session.branch, session.base(), session.head[:7], (last or "none")[:7], since))
+    say("findings: %s" % session.path)
     if widened:
-        print(widened)
-    if os.path.exists(session.notes):
-        print("notes: %s" % session.notes)
+        say(widened)
+    notes = os.path.exists(session.notes)
+    if notes:
+        say("notes: %s" % session.notes)
     if session.stale:
-        print(session.stale)
+        say(session.stale)
     pending, merged = worker_branches(session.root, session.branch)
     if pending or merged:
-        print("workers: " + " · ".join(["%s %s" % w for w in pending] + ["%s merged" % w for w in merged]))
-    for sha in fs.unreviewed_passes():
-        print("Reviewed %s: no reviewer reported; not a pass" % sha[:7])
+        say("workers: " + " · ".join(["%s %s" % w for w in pending] + ["%s merged" % w for w in merged]))
+    unreported = fs.unreviewed_passes()
+    for sha in unreported:
+        say("Reviewed %s: no reviewer reported; not a pass" % sha[:7])
     counts = {s: len([f for f in fs.blocking if f.severity == s]) for s in BLOCKING}
-    print("open: %d critical, %d important · outside the change: %d · suggestions: %d"
-          % (counts["critical"], counts["important"], len(fs.outside), len(fs.suggestions)))
+    say("open: %d critical, %d important · outside the change: %d · suggestions: %d"
+        % (counts["critical"], counts["important"], len(fs.outside), len(fs.suggestions)))
     for finding in fs.open + fs.suggestions:
-        print("#%s %s" % (key_of(finding), finding.render()))
+        say("#%s %s" % (key_of(finding), finding.render()))
+
+    forge: dict = {"name": session.forge.name, "reachable": session.forge.name != "none" and not unreachable,
+                   "error": unreachable or None, "pr": None, "unknown_threads": None, "checks": None}
+    data = {"schema_version": STATUS_SCHEMA, "command": "status", "plugin_version": __version__,
+            "branch": session.branch, "base": session.base(), "head": session.head, "last_reviewed": last,
+            "since_last_pass": since, "review_due": review_due, "findings_file": os.path.abspath(session.path),
+            "notes": os.path.abspath(session.notes) if notes else None, "widened": widened or None, "stale": session.stale or None,
+            "workers": {"pending": [{"branch": n, "state": s} for n, s in pending], "merged": list(merged)},
+            "passes": [pass_data(*p) for p in fs.passes], "unreported_passes": unreported,
+            "open": {"critical": counts["critical"], "important": counts["important"],
+                     "outside": len(fs.outside), "suggestions": len(fs.suggestions)},
+            "findings": [finding_data(f) for f in fs.open + fs.suggestions],
+            "budget_spent": False, "forge": forge}
+
+    def verdict(mergeable: str, reasons: List[str], nxt: str) -> Tuple[List[str], dict]:
+        say("Mergeable: " + (mergeable if mergeable != "no" else "no — " + "; ".join(reasons)))
+        say("Next: " + nxt)
+        data.update(mergeable=mergeable, reasons=reasons, next=nxt)
+        return out, data
 
     reasons: List[str] = []
     live = pr is not None and pr["state"] == "open"
+    if pr is not None:
+        forge["pr"] = {"number": pr["number"], "state": pr["state"], "draft": bool(pr.get("draft")),
+                       "url": pr.get("url")}
     if counts["critical"] or counts["important"]:
         parts = ["%d %s" % (counts[s], s) for s in BLOCKING if counts[s]]
         reasons.append(", ".join(parts) + " open")
@@ -1985,7 +2037,8 @@ def cmd_status(session: Session, args) -> int:
     # The pass Next names reads the whole branch.
     reviewed = [i for i, p in enumerate(fs.passes) if p[2] == "maintainer"]
     if review_due and reviewed and fs.passes[reviewed[-1] + 1:]:
-        print("passes: the budget is spent; only a new critical finding reopens review")
+        say("passes: the budget is spent; only a new critical finding reopens review")
+        data["budget_spent"] = True
     elif review_due and reviewed:
         nxt = nxt or "/sdd-review"
     elif not last and changed:
@@ -1997,32 +2050,29 @@ def cmd_status(session: Session, args) -> int:
         nxt = nxt or "integrate %s (/sdd-deliver step 7)" % ", ".join(name for name, _ in pending)
 
     if session.forge.name == "none":
-        print("forge: none")
+        say("forge: none")
     elif unreachable:
-        print("forge: %s · not reachable (%s)" % (session.forge.name, unreachable))
+        say("forge: %s · not reachable (%s)" % (session.forge.name, unreachable))
         reasons.append("the forge was not reachable")
         nxt = nxt or "run sdd-pr status again once the forge is reachable"
     elif pr is None:
-        print("forge: %s · no pull request" % session.forge.name)
+        say("forge: %s · no pull request" % session.forge.name)
         reasons.append("no pull request")
         nxt = nxt or "open the pull request (/sdd-deliver step 8)"
     elif pr["state"] == "merged":
-        print("forge: %s · PR %d merged at %s" % (session.forge.name, pr["number"], (pr["merge"] or "?")[:7]))
+        say("forge: %s · PR %d merged at %s" % (session.forge.name, pr["number"], (pr["merge"] or "?")[:7]))
         unposted = [f for f in fs.suggestions + fs.outside if not f.fields.get("comment")]
         if fs.blocking or unposted:
-            print("still in the file: %d open line%s, %d line%s not on the pull request; carry or drop them "
-                  "before deleting it" % (len(fs.blocking), "" if len(fs.blocking) == 1 else "s", len(unposted),
-                                          "" if len(unposted) == 1 else "s"))
+            say("still in the file: %d open line%s, %d line%s not on the pull request; carry or drop them "
+                "before deleting it" % (len(fs.blocking), "" if len(fs.blocking) == 1 else "s", len(unposted),
+                                        "" if len(unposted) == 1 else "s"))
         waiting = len(fs.suggestions + fs.outside) - len(unposted)
         if waiting and not harvested(session, pr):
-            print("%d line%s on the pull request wait%s for the next /sdd-triage --backlog"
-                  % (waiting, "" if waiting == 1 else "s", "s" if waiting == 1 else ""))
-        nxt = "/sdd-close, whose sdd-pr clean deletes " + cleanup_line(session.path, session.notes)
-        print("Mergeable: merged")
-        print("Next: " + nxt)
-        return 0
+            say("%d line%s on the pull request wait%s for the next /sdd-triage --backlog"
+                % (waiting, "" if waiting == 1 else "s", "s" if waiting == 1 else ""))
+        return verdict("merged", [], "/sdd-close, whose sdd-pr clean deletes " + cleanup_line(session.path, session.notes))
     elif pr["state"] == "closed":
-        print("forge: %s · PR %d closed" % (session.forge.name, pr["number"]))
+        say("forge: %s · PR %d closed" % (session.forge.name, pr["number"]))
         reasons.append("pull request %d is closed" % pr["number"])
         nxt = nxt or "reopen pull request %d, or open a new one" % pr["number"]
     else:
@@ -2030,8 +2080,9 @@ def cmd_status(session: Session, args) -> int:
             shown_open = {f.fields["forge"] for f in fs.open if f.fields.get("forge")}  # outside lines too
             unknown = [t for t in session.forge.threads(pr["number"]) if not t["resolved"] and t["id"] not in shown_open]
             checks = session.forge.checks(pr["number"])
-            print("forge: %s · PR %d (%s) · %d unresolved threads not open in the file · checks: %s"
-                  % (session.forge.name, pr["number"], "draft" if pr["draft"] else "ready", len(unknown), checks))
+            forge.update(unknown_threads=len(unknown), checks=checks)
+            say("forge: %s · PR %d (%s) · %d unresolved threads not open in the file · checks: %s"
+                % (session.forge.name, pr["number"], "draft" if pr["draft"] else "ready", len(unknown), checks))
             if unknown:
                 reasons.append("%d unresolved threads not open in the file" % len(unknown))
                 nxt = nxt or "sdd-pr pull --pr %d" % pr["number"]
@@ -2045,15 +2096,61 @@ def cmd_status(session: Session, args) -> int:
                 reasons.append("the pull request is a draft")
                 nxt = nxt or (leftovers(fs, pr) or "/sdd-close, which marks it ready")
         except CliError as exc:
-            print("forge: %s · not reachable (%s)" % (session.forge.name, str(exc).splitlines()[0]))
+            error = str(exc).splitlines()[0]
+            forge.update(reachable=False, error=error)
+            say("forge: %s · not reachable (%s)" % (session.forge.name, error))
             reasons.append("the forge was not reachable")
             nxt = nxt or "run sdd-pr status again once the forge is reachable"
     # Steers Next only: a suggestion never blocks, but it reaches the pull request, or the backlog, or it is lost.
     nxt = nxt or leftovers(fs, pr if live else None)
     if not nxt and merged:
         nxt = "remove the merged worker branches and their worktrees: %s" % ", ".join(merged)
-    print("Mergeable: yes" if not reasons else "Mergeable: no — " + "; ".join(reasons))
-    print("Next: " + (nxt or "merge"))
+    return verdict("yes" if not reasons else "no", reasons, nxt or "merge")
+
+
+def cmd_board(session: Session, args) -> int:
+    """Every branch of the clone that has a findings file, read from the files alone: no forge call, no
+    write, so a program can run it often (references/review.md § The tool)."""
+    store = store_dir(session.root)
+    deliver = os.path.join(os.path.dirname(store), "deliver")
+    names = sorted(n for n in os.listdir(store) if n.endswith(".md")) if os.path.isdir(store) else []
+    branches = []
+    for name in names:
+        path = os.path.join(store, name)
+        entry: dict = {"findings_file": os.path.abspath(path)}
+        try:
+            with open(path, encoding="utf-8") as handle:
+                fs = parse(handle.read())
+        except (OSError, FileError) as exc:
+            entry.update(branch=name[:-len(".md")], error=str(exc))
+            branches.append(entry)
+            continue
+        branch = fs.branch or name[:-len(".md")]
+        notes = os.path.join(deliver, name)
+        counts = {s: len([f for f in fs.blocking if f.severity == s]) for s in BLOCKING}
+        entry.update(branch=branch, base=fs.base or None, last_reviewed=fs.last_reviewed_sha(),
+                     passes=len(fs.passes), worktree=worktree_of(session.root, branch) or None,
+                     notes=os.path.abspath(notes) if os.path.exists(notes) else None,
+                     open={"critical": counts["critical"], "important": counts["important"],
+                           "outside": len(fs.outside), "suggestions": len(fs.suggestions)})
+        branches.append(entry)
+    if getattr(args, "json", False):
+        print(json.dumps({"schema_version": BOARD_SCHEMA, "command": "board", "plugin_version": __version__,
+                          "root": os.path.abspath(session.root), "stale": session.stale or None,
+                          "branches": branches}, indent=2, sort_keys=True))
+        return 0
+    if session.stale:
+        print(session.stale)
+    if not branches:
+        print("no findings files in %s" % store)
+    for entry in branches:
+        if "error" in entry:
+            print("%s · unreadable: %s" % (entry["branch"], entry["error"]))
+            continue
+        o = entry["open"]
+        print("%s · last reviewed %s · open: %d critical, %d important · outside the change: %d · suggestions: %d%s"
+              % (entry["branch"], (entry["last_reviewed"] or "none")[:7], o["critical"], o["important"],
+                 o["outside"], o["suggestions"], " · worktree " + entry["worktree"] if entry["worktree"] else ""))
     return 0
 
 
@@ -3129,7 +3226,7 @@ def cmd_brief(session: Session, args) -> int:
     return 0
 
 
-COMMANDS = {"status": cmd_status, "start": cmd_start, "scope": cmd_scope, "pull": cmd_pull, "post": cmd_post, "resolve": cmd_resolve,
+COMMANDS = {"status": cmd_status, "board": cmd_board, "start": cmd_start, "scope": cmd_scope, "pull": cmd_pull, "post": cmd_post, "resolve": cmd_resolve,
             "harvest": cmd_harvest, "guard": cmd_guard, "add": cmd_add, "flip": cmd_flip, "record": cmd_record,
             "rename": cmd_rename, "clean": cmd_clean, "brief": cmd_brief}
 
@@ -3200,6 +3297,8 @@ def build_parser() -> argparse.ArgumentParser:
                              help="only the commits since the last pass, by anyone, not the whole branch")
             cmd.add_argument("--lane", choices=("full", "maintenance"), help="this pass's lane")
             cmd.add_argument("--base", help="the branch this one starts from (a stacked branch's parent); kept in the file")
+        if name in ("status", "board"):
+            cmd.add_argument("--json", action="store_true", help="the same facts as JSON, with schema_version")
         if name == "scope":
             cmd.add_argument("--json", action="store_true")
             cmd.add_argument("--since-last", action="store_true",
