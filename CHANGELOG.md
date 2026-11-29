@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-11-29
+
+Branch status as data. `sdd-pr status --json` prints the status report's facts as JSON with a `schema_version`, and `sdd-pr board` lists every branch of the clone that has a findings file, with its passes and open counts. Only the version line of `sdd-check` changed; re-vendoring it is optional. Moving a repository from 0.19.x is described in `docs/upgrading.md`.
+
 ### Added
 - Tools: `sdd-pr status --json` prints the status report's facts as JSON with `schema_version`; the text report is unchanged.
 - Tools: `sdd-pr board [--json]` lists every branch of the clone with a findings file, its last pass and open counts, from the files alone.
