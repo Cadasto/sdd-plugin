@@ -168,7 +168,7 @@ checkout under another name holding the pull request's head works on its file. `
 `--version` names the plugin root, and a newer `sdd-pr` beside this one is named on every run. `Base:` follows a retargeted pull
 request. A plugin older than the repository's `check.version` refuses every write, and `status` says so.
 
-- `status [--pr N]` — the file's path, the open counts, and each open line and suggestion
+- `status [--pr N] [--json]` — the file's path, the open counts, and each open line and suggestion
   with a `#key`;
   on a forge, the threads the file does not know and the checks;
   then `Mergeable: yes` or `Mergeable: no — <reasons>` (no pull request, a closed one or an unreachable
@@ -176,6 +176,7 @@ request. A plugin older than the repository's `check.version` refuses every writ
   `/sdd-review` after a code change or a written MUST once the maintainer has reviewed, until the pass budget is spent (§ Passes), and `/sdd-close` on a draft with nothing else open. A merged pull
   request at HEAD prints `Mergeable: merged`, what is left to carry, the lines that wait for
   `/sdd-triage --backlog` while its watermark is older than the merge, and `/sdd-close`.
+- `board [--json]` — one row per findings file: branch, passes, open counts, worktree; no forge call, no write.
 - `start --agent <name> [--pr N] [--since-last] [--lane full|maintenance] [--base <ref>]` — a review pass's
   preparation in one call: the pull request's threads pulled (its head in the checkout it runs in), the
   pass noted, the lane (the flag, the PR body's `Lane:` line, else `decide` with the normative-line
@@ -210,5 +211,7 @@ request. A plugin older than the repository's `check.version` refuses every writ
 - `brief [--task <words>]` — prints `references/templates/brief.md` with the branch, worktree, worker skills
   and code index filled, and the dispatch model on standard error; writes nothing.
 - `pull`, `post [--dry-run]`, `resolve` — § The forge mirror.
+
+`--json` gives a program the same facts, with an integer `schema_version` that a removed or changed field raises.
 
 Exit `0` when the command ran, whether or not the branch is mergeable; `2`, with the reason on standard error, when it refused or failed.
