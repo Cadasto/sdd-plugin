@@ -167,6 +167,7 @@ must be held here, else the command stops and names its worktree; without `--roo
 checkout under another name holding the pull request's head works on its file. `add --help` prints the line grammar;
 `--version` names the plugin root, and a newer `sdd-pr` beside this one is named on every run. `Base:` follows a retargeted pull
 request. A plugin older than the repository's `check.version` refuses every write, and `status` says so.
+Headless runs: [headless.md](headless.md).
 
 - `status [--pr N] [--json]` — the file's path, the open counts, and each open line and suggestion
   with a `#key`;

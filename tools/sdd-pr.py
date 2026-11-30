@@ -47,6 +47,9 @@ BLOCKING = ("critical", "important")
 #: The major versions of `status --json` and `board --json`; a field removed or changed in meaning bumps one.
 STATUS_SCHEMA = 1
 BOARD_SCHEMA = 1
+QUESTION_SCHEMA = 1  # a headless question file (references/headless.md § Questions)
+START_SCHEMA = 1     # start --json, the review package's plan
+FINDINGS_SCHEMA = 1  # add --json, findings as data
 SEP = " · "
 FIELD_KEYS = ("evidence", "fix", "by", "forge", "comment", "declined", "deferred")
 FLAGS = ("unanchored", "mirrored", "outside")
@@ -1680,7 +1683,8 @@ def cmd_scope(session: Session, args) -> int:
     if args.json:
         print(json.dumps({"range": rng, "diff_from": start or None, "base": session.base(), "head": session.head,
                           "files": files, "reviewers": reviewers, "unassigned": unassigned, "notes": notes,
-                          "normative_lines": normative}, indent=2))
+                          "normative_lines": normative,
+                          "changed_lines": line_counts(session.root, start, files) if rng else None}, indent=2))
         return 0
     print("base: %s" % session.base())
     print("range: %s" % (rng or "empty"))
@@ -1909,6 +1913,24 @@ def cmd_start(session: Session, args) -> int:
                                   sdd_pr=shlex.quote(os.path.join(here, "sdd-pr.py")), root_arg=shlex.quote(root),
                                   review_md=os.path.join(os.path.dirname(here), "references", "review.md")))
 
+    if getattr(args, "json", False):
+        # The review package (references/headless.md § The review package): the same brief and hunks, with
+        # the whole range's patch for a reviewer outside this plugin, and the plan as data.
+        whole = os.path.join(out, "diff.patch")
+        with open(whole, "w", encoding="utf-8") as handle:
+            handle.write(git(session.root, "diff", "--no-ext-diff", start, "HEAD"))
+        package = {"schema_version": START_SCHEMA, "command": "start", "plugin_version": __version__,
+                   "branch": session.branch, "head": session.head, "range": "%s..HEAD" % rng.split("..")[0],
+                   "diff_from": start, "profile": profile, "lane": lane.split(" (")[0], "brief": brief, "diff": whole,
+                   "gate_log": gate_log if os.path.exists(gate_log) else None, "drift": drift_line,
+                   "reviewers": [{"name": name, "files": paths, "when": when or None,
+                                  "patch": os.path.join(out, "diff-%s.patch" % _safe_name(name))} for name, paths, when in plan],
+                   "unassigned": unassigned, "not_reviewed": files["vendored"] + files["plans"] + files["skipped"],
+                   "documents_unread": unread_docs, "also_running": others, "pulled": pulled, "widened": widened or None}
+        with open(os.path.join(out, "plan.json"), "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(package, indent=2, sort_keys=True) + "\n")
+        print(json.dumps(package, indent=2, sort_keys=True))
+        return 0
     print("review: %s at %s · range %s..HEAD · %s profile · lane %s"
           % (session.branch, head, rng.split("..")[0][:12], profile, lane))
     if not _setting(session.data, "agents"):
@@ -1980,7 +2002,16 @@ def status_report(session: Session) -> Tuple[List[str], dict]:
     since = "code changed" if code_changed else "documents changed" if changed else "no change"
     # A fix that wrote a MUST is reviewed like code (review.md § Passes); any other document change, the
     # close-out's own commit among them, steers nothing.
-    review_due = code_changed or bool(binding_lines(session.root, start, files["documents"], binding_homes(session.data)))
+    binding = binding_lines(session.root, start, files["documents"], binding_homes(session.data))
+    review_due = code_changed or bool(binding)
+    # A repository's own re-review rule, when it sets one (references/headless.md § Re-review).
+    rules = rereview_rules(session.data)
+    lines_changed = line_counts(session.root, start, files)
+    new_code = None
+    if rules["min_changed_lines"] is not None and last and rng:
+        new_code = new_code_files(session.root, session.base(), last, files)
+        review_due = (lines_changed["code"] + lines_changed["other"] >= rules["min_changed_lines"]
+                      or new_code > 0 or bool(binding))
     say("branch %s · base %s · head %s · last reviewed %s (%s since)"
         % (session.branch, session.base(), session.head[:7], (last or "none")[:7], since))
     say("findings: %s" % session.path)
@@ -1989,6 +2020,9 @@ def status_report(session: Session) -> Tuple[List[str], dict]:
     notes = os.path.exists(session.notes)
     if notes:
         say("notes: %s" % session.notes)
+    ready = ready_sha(session.notes) if notes else None
+    if ready:
+        say("ready for review at %s (the delivery notes)" % ready[:7])
     if session.stale:
         say(session.stale)
     pending, merged = worker_branches(session.root, session.branch)
@@ -2014,7 +2048,9 @@ def status_report(session: Session) -> Tuple[List[str], dict]:
             "open": {"critical": counts["critical"], "important": counts["important"],
                      "outside": len(fs.outside), "suggestions": len(fs.suggestions)},
             "findings": [finding_data(f) for f in fs.open + fs.suggestions],
-            "budget_spent": False, "forge": forge}
+            "budget_spent": False, "forge": forge, "ready": ready, "roster": roster_data(session.data),
+            "rereview": dict(rules, rounds=len({p[0] for p in fs.passes if p[2] != "maintainer"}),
+                             changed_lines=lines_changed, new_code_files=new_code)}
 
     def verdict(mergeable: str, reasons: List[str], nxt: str) -> Tuple[List[str], dict]:
         say("Mergeable: " + (mergeable if mergeable != "no" else "no — " + "; ".join(reasons)))
@@ -2036,7 +2072,7 @@ def status_report(session: Session) -> Tuple[List[str], dict]:
     # one more pass once code or a MUST changed since the last pass; any pass after it spends the budget.
     # The pass Next names reads the whole branch.
     reviewed = [i for i, p in enumerate(fs.passes) if p[2] == "maintainer"]
-    if review_due and reviewed and fs.passes[reviewed[-1] + 1:]:
+    if review_due and reviewed and len(fs.passes[reviewed[-1] + 1:]) >= rules["max_passes"]:
         say("passes: the budget is spent; only a new critical finding reopens review")
         data["budget_spent"] = True
     elif review_due and reviewed:
@@ -2131,6 +2167,7 @@ def cmd_board(session: Session, args) -> int:
         entry.update(branch=branch, base=fs.base or None, last_reviewed=fs.last_reviewed_sha(),
                      passes=[pass_data(*r) for r in fs.passes], worktree=worktree_of(session.root, branch) or None,
                      notes=os.path.abspath(notes) if os.path.exists(notes) else None,
+                     ready=ready_sha(notes) if os.path.exists(notes) else None,
                      open={"critical": counts["critical"], "important": counts["important"],
                            "outside": len(fs.outside), "suggestions": len(fs.suggestions)})
         branches.append(entry)
@@ -2387,7 +2424,11 @@ def _merge_by(into: Finding, other: Finding) -> None:
 
 
 def cmd_add(session: Session, args) -> int:
-    if args.finding == ["-"]:
+    if getattr(args, "json", False):
+        if args.finding != ["-"]:
+            raise CliError("add --json reads its findings on stdin: add --json -")
+        new = findings_from_json(sys.stdin.read())
+    elif args.finding == ["-"]:
         # A reviewer's fence is piped as it is: its ``` lines are not findings.
         new = [parse_line(raw.strip(), n) for n, raw in enumerate(sys.stdin.read().splitlines(), 1)
                if raw.strip() and not raw.strip().startswith("```")]
@@ -3226,9 +3267,199 @@ def cmd_brief(session: Session, args) -> int:
     return 0
 
 
+READY_LINE = "Ready for review:"
+READY_RE = re.compile(r"(?m)^[ \t]*(?:[-*][ \t]*)?Ready for review:[ \t]*([0-9a-f]{7,40})\b")
+
+
+def ready_sha(path: str) -> Optional[str]:
+    """The commit the delivery notes' last ready line names, or None: delivery is not finished."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            found = READY_RE.findall(handle.read())
+    except OSError:
+        return None
+    return found[-1] if found else None
+
+
+def cmd_ready(session: Session, args) -> int:
+    """Ends delivery: the ready line in the delivery notes, for an orchestrator that reviews the branch
+    itself (references/headless.md § The ready line). Only with every change committed and integrated."""
+    session.guard()
+    dirty = git(session.root, "status", "--porcelain", "--untracked-files=no").strip()
+    if dirty:
+        raise CliError("ready: uncommitted changes in %s; commit them, then run ready again"
+                       % os.path.abspath(session.root))
+    pending, _ = worker_branches(session.root, session.branch)
+    if pending:
+        raise CliError("ready: worker branch %s not integrated (/sdd-deliver step 7)" % ", ".join(n for n, _ in pending))
+    os.makedirs(os.path.dirname(session.notes), exist_ok=True)
+    fresh = not os.path.exists(session.notes)
+    with open(session.notes, "a", encoding="utf-8") as handle:
+        handle.write(("# Delivery notes — %s\n" % session.branch if fresh else "") + "\n%s %s\n" % (READY_LINE, session.head))
+    print("ready: %s at %s, in %s" % (session.branch, session.head[:7], session.notes))
+    return 0
+
+
+def questions_dir(root: str, branch: str) -> str:
+    """A branch's headless questions: beside the findings, one folder per branch, its slashes as folders."""
+    parts = [p for p in branch.split("/") if p not in ("", ".", "..")]
+    return os.path.join(os.path.dirname(store_dir(root)), "questions", *parts)
+
+
+def read_questions(folder: str) -> List[dict]:
+    """Every question file in ``folder``, oldest first; one that cannot be read carries its error."""
+    out = []
+    names = sorted(n for n in os.listdir(folder) if n.endswith(".json")) if os.path.isdir(folder) else []
+    for name in names:
+        qid = name[:-len(".json")]
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                data = json.loads(handle.read())
+        except (OSError, ValueError) as exc:
+            out.append({"id": qid, "error": str(exc)})
+            continue
+        if not isinstance(data, dict) or data.get("schema_version") != QUESTION_SCHEMA:
+            out.append({"id": qid, "error": "schema_version %r is not %d" % (
+                data.get("schema_version") if isinstance(data, dict) else None, QUESTION_SCHEMA)})
+            continue
+        data["id"], data["open"] = qid, not data.get("answered")
+        out.append(data)
+    return sorted(out, key=lambda q: (str(q.get("created", "")), q["id"]))
+
+
+def cmd_ask(session: Session, args) -> int:
+    """A headless run's question for the maintainer, as a file an orchestrator shows; the run then stops
+    (references/headless.md § Questions)."""
+    session.guard()
+    question = " ".join((args.question or "").split())
+    if not question:
+        raise CliError("ask: --question is empty")
+    now = datetime.datetime.now(datetime.timezone.utc)
+    qid = "q%s-%s" % (now.strftime("%Y%m%dT%H%M%SZ"), os.urandom(3).hex())
+    data = {"schema_version": QUESTION_SCHEMA, "id": qid, "question": question, "created": iso(now),
+            "options": [" ".join(o.split()) for o in args.option or [] if o.strip()]}
+    if args.skill:
+        data["skill"] = args.skill
+    if args.step:
+        data["step"] = args.step
+    if args.context and args.context.strip():
+        data["context"] = args.context.strip()
+    folder = questions_dir(session.root, session.branch)
+    os.makedirs(folder, exist_ok=True)
+    handle, tmp = tempfile.mkstemp(dir=folder, prefix=".q-")
+    with os.fdopen(handle, "w", encoding="utf-8") as out:
+        out.write(json.dumps(data, indent=2, sort_keys=True) + "\n")
+    os.replace(tmp, os.path.join(folder, qid + ".json"))
+    print("asked: %s (%s)" % (qid, os.path.join(folder, qid + ".json")))
+    print("stop here, settling nothing: the step runs again with the maintainer's answer (sdd-pr questions)")
+    return 0
+
+
+def cmd_questions(session: Session, args) -> int:
+    """The branch's headless questions, open and answered, so a step that runs again reads its answers."""
+    folder = questions_dir(session.root, session.branch)
+    questions = read_questions(folder)
+    if getattr(args, "json", False):
+        print(json.dumps({"schema_version": QUESTION_SCHEMA, "command": "questions", "plugin_version": __version__,
+                          "branch": session.branch, "folder": os.path.abspath(folder), "questions": questions},
+                         indent=2, sort_keys=True))
+        return 0
+    if not questions:
+        print("no questions for %s" % session.branch)
+    for q in questions:
+        if "error" in q:
+            print("%s · unreadable: %s" % (q["id"], q["error"]))
+        elif q["open"]:
+            print("open %s · %s" % (q["id"], q.get("question", "")))
+        else:
+            print("answered %s · %s · answer: %s" % (q["id"], q.get("question", ""), q.get("answer", "")))
+    return 0
+
+
+def rereview_rules(data: dict) -> dict:
+    """`agents.rereview`: absent keys keep the budget references/review.md § Passes states."""
+    rules = _setting(data, "agents", "rereview")
+    rules = rules if isinstance(rules, dict) else {}
+
+    def number(key: str, default: Optional[int]) -> Optional[int]:
+        value = rules.get(key)
+        return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else default
+    return {"min_changed_lines": number("min_changed_lines", None), "max_passes": number("max_passes", 1),
+            "max_rounds": number("max_rounds", None)}
+
+
+def line_counts(root: str, start: str, files: Dict[str, List[str]]) -> Dict[str, int]:
+    """Changed lines (added and removed) from ``start`` to HEAD, by kind; a binary file counts 0."""
+    counts = {"code": 0, "tests": 0, "documents": 0, "other": 0}
+    if not start:
+        return counts
+    kind = {path: k for k, paths in files.items() if k in counts for path in paths}
+    for row in git(root, "diff", "--numstat", "--no-renames", start, "HEAD").splitlines():
+        parts = row.split("\t")
+        if len(parts) == 3 and parts[2] in kind:
+            counts[kind[parts[2]]] += sum(int(n) for n in parts[:2] if n.isdigit())
+    return counts
+
+
+def new_code_files(root: str, base: str, last: str, files: Dict[str, List[str]]) -> int:
+    """Code and other files changed since the last pass that the branch had not changed when it was read."""
+    try:
+        merge_base = git(root, "merge-base", base_ref(root, base), last).strip()
+        read = set(git(root, "diff", "--name-only", merge_base, last).split())
+    except CliError:
+        return 0
+    return len([p for p in files["code"] + files["other"] if p not in read])
+
+
+def roster_data(data: dict) -> dict:
+    """`agents.roster`: the orchestrator's reviewers by host and model (references/headless.md § Roster)."""
+    agents = _setting(data, "agents")
+    agents = agents if isinstance(agents, dict) else {}
+    entries = agents.get("roster")
+    count = agents.get("roster_count")
+    return {"entries": [str(e) for e in entries] if isinstance(entries, list) else [],
+            "count": count if isinstance(count, (int, dict)) and not isinstance(count, bool) else None,
+            "exclude_implementer_family": agents.get("exclude_implementer_family") is True}
+
+
+def findings_from_json(text: str) -> List[Finding]:
+    """Findings as data (references/headless.md § Findings as data): a list, or an object with
+    schema_version and findings; each becomes the line add would read."""
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        raise CliError("add --json: not JSON: %s" % exc)
+    if isinstance(data, dict):
+        if data.get("schema_version") != FINDINGS_SCHEMA:
+            raise CliError("add --json: schema_version %r is not %d" % (data.get("schema_version"), FINDINGS_SCHEMA))
+        data = data.get("findings")
+    if not isinstance(data, list):
+        raise CliError("add --json: want a list of findings, or {\"schema_version\": 1, \"findings\": [...]}")
+    out = []
+    for n, item in enumerate(data, 1):
+        if not isinstance(item, dict):
+            raise CliError("add --json: finding %d is not an object" % n)
+        severity, path = str(item.get("severity") or ""), str(item.get("path") or "").strip()
+        if severity not in SEVERITIES:
+            raise CliError("add --json: finding %d: severity is one of %s" % (n, ", ".join(SEVERITIES)))
+        if not path or SEP.strip() in path:
+            raise CliError("add --json: finding %d: path %r" % (n, path))
+        line = item.get("line")
+        line = str(line) if isinstance(line, int) and not isinstance(line, bool) and line > 0 else ""
+        text = _clean(str(item.get("text") or ""))
+        if not text:
+            raise CliError("add --json: finding %d: text is empty" % n)
+        fields = {k: _clean(str(item[k])) for k in ("evidence", "fix", "by") if item.get(k)}
+        flags = ["outside"] if item.get("outside") is True and severity in BLOCKING else []
+        out.append(Finding("suggestion" if severity == "suggestion" else "open", severity, path, line, text, fields,
+                           flags, lineno=n))
+    return out
+
+
 COMMANDS = {"status": cmd_status, "board": cmd_board, "start": cmd_start, "scope": cmd_scope, "pull": cmd_pull, "post": cmd_post, "resolve": cmd_resolve,
             "harvest": cmd_harvest, "guard": cmd_guard, "add": cmd_add, "flip": cmd_flip, "record": cmd_record,
-            "rename": cmd_rename, "clean": cmd_clean, "brief": cmd_brief}
+            "rename": cmd_rename, "clean": cmd_clean, "brief": cmd_brief, "ready": cmd_ready, "ask": cmd_ask,
+            "questions": cmd_questions}
 
 
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -3297,8 +3528,16 @@ def build_parser() -> argparse.ArgumentParser:
                              help="only the commits since the last pass, by anyone, not the whole branch")
             cmd.add_argument("--lane", choices=("full", "maintenance"), help="this pass's lane")
             cmd.add_argument("--base", help="the branch this one starts from (a stacked branch's parent); kept in the file")
-        if name in ("status", "board"):
+        if name in ("status", "board", "questions"):
             cmd.add_argument("--json", action="store_true", help="the same facts as JSON, with schema_version")
+        if name == "start":
+            cmd.add_argument("--json", action="store_true", help="the review package's plan as JSON, also kept as plan.json")
+        if name == "ask":
+            cmd.add_argument("--question", required=True, help="the decision, in plain words")
+            cmd.add_argument("--option", action="append", help="one answer to choose from; repeat it")
+            cmd.add_argument("--context", help="what was found, in a few sentences")
+            cmd.add_argument("--skill", help="the skill asking, e.g. sdd-deliver")
+            cmd.add_argument("--step", type=int, help="the skill's step")
         if name == "scope":
             cmd.add_argument("--json", action="store_true")
             cmd.add_argument("--since-last", action="store_true",
@@ -3332,6 +3571,7 @@ def build_parser() -> argparse.ArgumentParser:
             cmd.add_argument("--fix")
             cmd.add_argument("--by")
             cmd.add_argument("--outside", action="store_true", help="a critical or important line about code or a document the change did not touch")
+            cmd.add_argument("--json", action="store_true", help="read findings as JSON on stdin (add --json -)")
         if name == "flip":
             cmd.add_argument("selector", nargs="?", help="the #key status prints, or <path:line>")
             cmd.add_argument("--fixed", metavar="SHA")

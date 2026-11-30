@@ -31,7 +31,7 @@ Runs alone, on the default branch, pulled, or a branch fresh from it ([review.md
 ## Guardrails
 
 - **The findings file is the enumeration. Never rebuild the open list from memory or from a pull-request comment.**
-- **Ask the maintainer in plain words: the decision, the options, a recommendation.**
+- **Ask the maintainer in plain words: the decision, the options, a recommendation;** with `SDD_HEADLESS=1`, through `sdd-pr ask` ([headless.md](../../references/headless.md#questions)).
 - **Nothing is flipped before its fix is pushed (committed, when there is no remote) or its decline or deferral is written.**
 
 ## Reference

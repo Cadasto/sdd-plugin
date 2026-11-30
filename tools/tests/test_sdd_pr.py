@@ -4064,5 +4064,163 @@ class TestBoard(RepoCase):
         self.assertTrue(self.nothing_written())
 
 
+FILE_EARLIER = FILE_OPEN_IMPORTANT.replace("Reviewed %s" % HEAD[:7], "Reviewed ccccccc")
+
+
+class TestHeadless(RepoCase):
+    """What an orchestrator running the skills headlessly relies on (references/headless.md)."""
+
+    def questions(self):
+        return self.root / ".git" / "sdd" / "questions" / "feat" / "x"
+
+    def test_ask_writes_a_question_and_questions_reads_its_answer(self):
+        self.descriptor(forge="none")
+        self.use(git_routes())
+        code, out, err = self.run_main("ask", "--question", "Keep  the flag?", "--option", "keep", "--option", "drop",
+                                       "--context", "two callers set it", "--skill", "sdd-deliver", "--step", "2")
+        self.assertEqual(0, code, err)
+        self.assertIn("stop here", out)
+        [path] = list(self.questions().glob("*.json"))
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual((1, path.stem, "Keep the flag?", ["keep", "drop"], "sdd-deliver", 2),
+                         (data["schema_version"], data["id"], data["question"], data["options"], data["skill"], data["step"]))
+        self.assertRegex(data["id"], r"^[0-9A-Za-z_-]{1,64}$")
+        listed = json.loads(self.run_main("questions", "--json")[1])["questions"]
+        self.assertEqual([(path.stem, True)], [(q["id"], q["open"]) for q in listed])
+        # The orchestrator writes the maintainer's answer into the file; the step that runs again reads it.
+        data.update(answer="keep", answered_by="ana", answered="2026-11-30T12:00:00Z")
+        path.write_text(json.dumps(data), encoding="utf-8")
+        code, out, _ = self.run_main("questions")
+        self.assertIn("answered %s · Keep the flag? · answer: keep" % path.stem, out)
+        # A file of another schema is reported, never guessed at.
+        (self.questions() / "q2.json").write_text('{"schema_version": 2}', encoding="utf-8")
+        listed = json.loads(self.run_main("questions", "--json")[1])["questions"]
+        self.assertIn("error", [q for q in listed if q["id"] == "q2"][0])
+        # can-fail control: an empty question writes nothing.
+        self.assertEqual(2, self.run_main("ask", "--question", "  ")[0])
+        self.assertEqual(2, len(list(self.questions().glob("*.json"))))
+
+    def notes(self):
+        return self.root / ".git" / "sdd" / "deliver" / "feat--x.md"
+
+    def test_ready_ends_delivery_and_status_and_board_report_it(self):
+        self.descriptor(forge="none")
+        self.findings(FILE_OPEN_IMPORTANT)
+        self.use(git_routes())
+        self.assertIsNone(json.loads(self.run_main("status", "--json")[1])["ready"])
+        code, out, err = self.run_main("ready")
+        self.assertEqual(0, code, err)
+        self.assertIn("Ready for review: %s" % HEAD, self.notes().read_text(encoding="utf-8"))
+        self.assertEqual(HEAD, json.loads(self.run_main("status", "--json")[1])["ready"])
+        self.assertIn("ready for review at %s" % HEAD[:7], self.run_main("status")[1])
+        [row] = json.loads(self.run_main("board", "--json")[1])["branches"]
+        self.assertEqual(HEAD, row["ready"])
+
+    def test_ready_refuses_uncommitted_work(self):
+        self.descriptor(forge="none")
+        self.use([(git("status", "--porcelain"), " M a.go\n")] + git_routes())
+        code, _, err = self.run_main("ready")
+        self.assertEqual(2, code)
+        self.assertIn("uncommitted changes", err)
+        self.assertFalse(self.notes().exists())
+
+    def test_the_ready_line_is_read_in_a_list_too(self):
+        self.notes().parent.mkdir(parents=True)
+        self.notes().write_text("- Gate: green\n- Ready for review: abc1234\nReady for review: later\n", encoding="utf-8")
+        self.assertEqual("abc1234", sdd_pr.ready_sha(str(self.notes())))
+        self.assertIsNone(sdd_pr.ready_sha(str(self.root / "missing.md")))
+
+    def rereview(self, extra, read="a.go\n"):
+        """status --json after a pass at ccccccc, then 5 code lines in a.go and 100 in README.md."""
+        self.descriptor(forge="none", extra=extra)
+        self.findings(FILE_EARLIER)
+        self.use([(git("diff", "--numstat"), "5\t0\ta.go\n100\t0\tREADME.md\n"),
+                  (lambda argv: "--name-only" in argv and MB in argv and "ccccccc" in argv, read)]
+                 + git_routes(names="a.go\nREADME.md\n"))
+        code, out, err = self.run_main("status", "--json")
+        self.assertEqual(0, code, err)
+        return json.loads(out)
+
+    def test_a_repository_sets_its_own_rereview_rule(self):
+        rule = "  agents:\n    rereview:\n      min_changed_lines: 30\n      max_passes: 2\n      max_rounds: 4\n"
+        # Today's rule without the keys: any code change calls for a pass.
+        self.assertTrue(self.rereview("")["review_due"])
+        data = self.rereview(rule)
+        self.assertFalse(data["review_due"])
+        self.assertEqual({"min_changed_lines": 30, "max_passes": 2, "max_rounds": 4, "rounds": 1,
+                          "changed_lines": {"code": 5, "tests": 0, "documents": 100, "other": 0}, "new_code_files": 0},
+                         data["rereview"])
+        # A code file the last pass never read calls for one, however small.
+        self.assertTrue(self.rereview(rule, read="c.go\n")["review_due"])
+        self.assertEqual(1, self.rereview(rule, read="c.go\n")["rereview"]["new_code_files"])
+
+    def test_max_passes_widens_the_budget_after_the_maintainers_review(self):
+        both = FILE_EARLIER.replace("Reviewed ccccccc · 2026-09-30 · claude: go-reviewer (1 of 1)",
+                                    "Reviewed ddddddd · 2026-09-29 · maintainer: ana (1 of 1)\nReviewed ccccccc · 2026-09-30 · claude: go-reviewer (1 of 1)")
+        for extra, spent in (("", True), ("  agents:\n    rereview:\n      max_passes: 2\n", False)):
+            self.descriptor(forge="none", extra=extra)
+            self.findings(both)
+            self.use(git_routes(names="a.go\n"))
+            data = json.loads(self.run_main("status", "--json")[1])
+            self.assertEqual(spent, data["budget_spent"], extra or "no keys")
+
+    def test_status_echoes_the_roster(self):
+        roster = ("  agents:\n    roster: [claude:opus, codex:gpt-5]\n    roster_count:\n      default: 2\n"
+                  "      full_lane: 3\n    exclude_implementer_family: true\n")
+        self.descriptor(forge="none", extra=roster)
+        self.use(git_routes())
+        data = json.loads(self.run_main("status", "--json")[1])
+        self.assertEqual({"entries": ["claude:opus", "codex:gpt-5"], "count": {"default": 2, "full_lane": 3},
+                          "exclude_implementer_family": True}, data["roster"])
+        self.descriptor(forge="none")
+        self.assertEqual({"entries": [], "count": None, "exclude_implementer_family": False},
+                         json.loads(self.run_main("status", "--json")[1])["roster"])
+
+    def add_json(self, payload):
+        with mock.patch("sys.stdin", io.StringIO(payload)):
+            return self.run_main("add", "--json", "-")
+
+    def test_add_reads_findings_as_json(self):
+        self.descriptor(forge="none")
+        self.use(git_routes())
+        payload = json.dumps({"schema_version": 1, "findings": [
+            {"severity": "important", "path": "a.go", "line": 5, "text": "the retry · ignores the context",
+             "evidence": "TestRetry hangs", "fix": "select on ctx.Done", "by": "codex"},
+            {"severity": "suggestion", "path": "b.go", "text": "cache the regexp", "by": "codex"}]})
+        code, out, err = self.add_json(payload)
+        self.assertEqual(0, code, err)
+        fs = sdd_pr.parse(self.read_findings())
+        [important], [suggestion] = fs.open, fs.suggestions
+        self.assertEqual(("a.go:5", "the retry - ignores the context", "TestRetry hangs", "codex"),
+                         (important.anchor, important.text, important.fields["evidence"], important.fields["by"]))
+        self.assertEqual("b.go", suggestion.anchor)
+        # A bare list works too; the line grammar's rules hold: a blocking finding needs evidence.
+        code, _, err = self.add_json('[{"severity": "critical", "path": "c.go", "line": 1, "text": "x"}]')
+        self.assertEqual(2, code)
+        self.assertIn("needs evidence", err)
+        for bad in ('{"schema_version": 2, "findings": []}', '[{"severity": "high", "path": "a.go", "text": "x", "evidence": "ran it"}]',
+                    '[{"severity": "important", "path": "", "text": "x"}]', "not json"):
+            self.assertEqual(2, self.add_json(bad)[0], bad)
+        self.assertEqual(1, len(sdd_pr.parse(self.read_findings()).open))
+
+
+class TestStartJson(GitHubCase):
+    def test_start_json_writes_the_package_and_prints_its_plan(self):
+        self.descriptor(forge="none", extra="  agents:\n    reviewers: [go-coding:go-reviewer]\n")
+        self.findings(FILE_RESOLVED)
+        self.use(git_routes(names="a.go\na_test.go\n", diff="DIFF"))
+        code, out, err = self.run_main("start", "--agent", "codex", "--json")
+        self.assertEqual(0, code, err)
+        plan = json.loads(out)
+        review = self.root / ".sdd" / "review" / HEAD[:7]
+        self.assertEqual((1, "start", HEAD, MB + "..HEAD"), (plan["schema_version"], plan["command"], plan["head"], plan["range"]))
+        self.assertEqual(plan, json.loads((review / "plan.json").read_text(encoding="utf-8")))
+        self.assertEqual("DIFF", Path(plan["diff"]).read_text(encoding="utf-8"))
+        self.assertTrue(Path(plan["brief"]).exists())
+        names = [r["name"] for r in plan["reviewers"]]
+        self.assertEqual(["go-coding:go-reviewer", "sdd-spec-conformance-reviewer"], names)
+        self.assertTrue(all(Path(r["patch"]).exists() for r in plan["reviewers"]))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -27,7 +27,7 @@ Read `docs/.sdd.yaml` first: `profile`, `paths.*`, `forge`, the build targets. N
 ## Guardrails
 
 - **Never merge, close or reopen a pull request, and never delete a remote branch: the maintainer does that on the forge.**
-- **Ask the maintainer in plain words: the decision, the options, a recommendation.**
+- **Ask the maintainer in plain words: the decision, the options, a recommendation;** with `SDD_HEADLESS=1`, through `sdd-pr ask` ([headless.md](../../references/headless.md#questions)).
 - **Never hand-edit a generated block.**
 
 ## Reference
