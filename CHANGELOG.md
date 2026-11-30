@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- References: `headless.md`, what a program running the skills headlessly relies on: questions, the ready line, the re-review keys, the roster, the review package and findings as data; all opt-in.
+- Tools: `sdd-pr ask` writes a headless question file under the clone's git directory, and `sdd-pr questions [--json]` lists the branch's questions with their answers.
+- Tools: `sdd-pr ready` ends the delivery notes with `Ready for review: <head>`, refusing uncommitted work; `status --json` and `board --json` give it as `ready`.
+- Tools: `sdd-pr start --json` prints the review package's plan, kept as `plan.json` beside the brief, with the whole range's patch; `sdd-pr add --json -` reads findings as JSON.
+- Tools: `status --json` gives `rereview` (the rule, the rounds, the changed lines by kind, new code files) and `roster`; `scope --json` gives `changed_lines`.
+- Skills: `sdd-deliver --until gate` stops at step 7's gate with `sdd-pr ready`; with `SDD_HEADLESS=1`, `sdd-deliver`, `sdd-triage` and `sdd-close` ask through `sdd-pr ask`.
+- Templates: `sdd.yaml` shows the optional `agents.rereview`, `roster`, `roster_count` and `exclude_implementer_family` keys, commented out.
+
+### Changed
+- Tools: `status` applies `agents.rereview` when a repository sets it: `min_changed_lines` for when a pass is due, `max_passes` for the budget after the maintainer's review.
+
 ## [0.20.0] - 2026-11-29
 
 Branch status as data. `sdd-pr status --json` prints the status report's facts as JSON with a `schema_version`, and `sdd-pr board` lists every branch of the clone that has a findings file, with its passes and open counts. Only the version line of `sdd-check` changed; re-vendoring it is optional. Moving a repository from 0.19.x is described in `docs/upgrading.md`.

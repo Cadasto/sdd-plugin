@@ -88,3 +88,13 @@ sdd:
     reviewers: []                   # this repo's own language reviewers, by agent name: a list, or a block map of path patterns to names; /sdd-scaffold suggests from the build manifests
     skip: []                        # path patterns no reviewer reads (a vendored corpus, fixture data), e.g. ["testdata/**"]
     task_review: off                # off | on | lane  (off: the first review pass is the gate; lane = on for full and informative, off for maintenance)
+    # For an orchestrator that runs the skills headlessly (references/headless.md); the skills ignore these:
+    # rereview:
+    #   min_changed_lines: 30       # code lines changed since the last pass that call for another; tests and docs alone never do
+    #   max_passes: 1               # passes after the maintainer's review
+    #   max_rounds: 4               # rounds before the pull request; past it the maintainer decides
+    # roster: [claude:opus, codex]  # host:model reviewers per round
+    # roster_count:
+    #   default: 2
+    #   full_lane: 3
+    # exclude_implementer_family: true
