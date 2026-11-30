@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-11-30
+
+Headless orchestration. A program that runs the skills without a person at the keyboard can now ask the maintainer through `sdd-pr ask`, read the delivery's ready line, and get the review package, findings, re-review rule and reviewer roster as JSON; `references/headless.md` lists what it can rely on. Everything is opt-in, so an interactive session behaves as before. Only the version line of `sdd-check` changed; re-vendoring it is optional. Moving a repository from 0.20.x is described in `docs/upgrading.md`.
+
 ### Added
 - References: `headless.md`, what a program running the skills headlessly relies on: questions, the ready line, the re-review keys, the roster, the review package and findings as data; all opt-in.
 - Tools: `sdd-pr ask` writes a headless question file under the clone's git directory, and `sdd-pr questions [--json]` lists the branch's questions with their answers.

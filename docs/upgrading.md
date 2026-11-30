@@ -2,6 +2,14 @@
 
 This page is for maintainers of a repository scaffolded by an earlier version of the plugin. It lists, per release, what changed for an existing repository and the steps to bring it up to date, by `/sdd-scaffold --upgrade` or by hand. A repository that has never been scaffolded starts from the [quick start](quick-start.md) instead.
 
+## From 0.20.x to 0.21.0
+
+Nothing to do. The headless additions ([headless.md](../references/headless.md)) are opt-in, and
+`sdd-pr` runs from the plugin root and is never vendored. `sdd-check` changed only its version line,
+so the vendored gate keeps passing; run `/sdd-scaffold --upgrade` when you want the session banner's
+version mismatch note gone. To tune when a re-review is due, set the optional `agents.rereview` keys
+shown in the `sdd.yaml` template.
+
 ## From 0.19.x to 0.20.0
 
 Nothing to do. `sdd-pr` gains `status --json` and `board`, which run from the plugin root and are never
