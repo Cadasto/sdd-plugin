@@ -8,9 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - Tools: `sdd-pr board --json` gives each branch's open lines and suggestions as `findings`, as `status --json` does, still without a forge call.
+- Tools: `sdd-pr start --related <text>` names each sibling change of a change set in the brief, quoted as data, and as `related` in `start --json`.
+- Tools: `sdd-check`'s `doc-kinds` family checks an optional `issue:` frontmatter value: `"#N"`, `"owner/name#N"` or an `https://` URL.
+- References: `traceability-schema.md` § 5 defines a requirement's optional `issue:` field; `headless.md` § Issues and change sets states the branch convention and `--related`.
+- Templates: `requirement.md` shows the optional `issue:` field, commented out.
 
 ### Changed
-- Scripts: the word limit for `references/review.md` rises from 3110 to 3125.
+- Scripts: the word limit for `references/review.md` rises from 3110 to 3140.
 
 ## [0.21.0] - 2026-11-30
 

@@ -239,3 +239,12 @@ The block names are `requirements-index`, `specifications-index` and `adr-index`
 Text between the markers is written by `sdd-check generate` and verified by the `generated` family; a
 hand edit fails the gate. The two frontmatter lines `status:` and `implementation:` in a requirement
 detail file are also written by `generate` from the map.
+
+## 5. The `issue:` field
+
+A requirement may name the issue it came from in its frontmatter: `issue: "#12"`,
+`issue: "owner/name#12"` for another repository, or an `https://` URL. Quote a `#` value, since YAML reads
+an unquoted `#` as a comment. The field is optional and never generated; the gate checks its form in any
+document that carries it (the `doc-kinds` family, [sdd-check.md](sdd-check.md)). A program that drafts
+documents from an issue joins them to it by this field
+([headless.md § Issues and change sets](headless.md#issues-and-change-sets)).

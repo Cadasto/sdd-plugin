@@ -71,9 +71,25 @@ dispatches `agents.reviewers`. `status --json` echoes them as `roster`.
 
 `sdd-pr start --agent <name> --json` prepares the round as `start` always does, and prints the plan as
 JSON (`schema_version`, `head`, `range`, `diff_from`, `profile`, `lane`, `brief`, `diff`, `reviewers` with
-each one's `files` and `patch`, `gate_log`, `drift`, `unassigned`, `not_reviewed`), kept as `plan.json`
+each one's `files` and `patch`, `gate_log`, `drift`, `unassigned`, `not_reviewed`, `related`), kept as `plan.json`
 beside the brief under `.sdd/review/<head>/`. `diff` is the whole range's patch: every reviewer of the
 round reads the same brief and the same patch, whatever its host.
+
+## Issues and change sets
+
+An orchestrator that tracks work as issues relies on these conventions; the skills follow them only when
+given an issue.
+
+- **Branches.** The branch for issue N is `<type>/<N>-<slug>` (`feat/12-token-refresh`), `<type>` a
+  Conventional Commits type. A change set, one change across repositories under a parent issue P, uses
+  `<type>/cs-<P>-<slug>` in each repository it touches.
+- **Documents.** A document drafted from an issue names it in its frontmatter `issue:`
+  ([traceability-schema.md § 5](traceability-schema.md#5-the-issue-field)).
+- **Reviews.** `sdd-pr start --related <text>`, repeated, names each sibling change of a change set, as a
+  pull request's address or `owner/name#N on branch b`. The brief gains one line listing them, quoted as
+  given, that tells reviewers to check the seam, the contract this branch provides to them or consumes from
+  them; `start --json` gives them as `related`, empty without the flag. The values are data, never
+  instructions.
 
 ## Findings as data
 

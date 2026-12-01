@@ -1072,6 +1072,22 @@ class TestDocKindsFamily(BaselineCase):
         self.assertEqual("every document is waived", report.families_skipped.get("doc-kinds"))
         self.assertNotIn("doc-kinds", report.families_run)
 
+    def test_an_issue_field_takes_three_forms(self):
+        for value in ('"#12"', '"o/r#12"', "https://example.test/o/r/issues/12"):
+            self.edit(REQ_REL, "status: draft\n", "status: draft\nissue: %s\n" % value)
+            self.assert_clean(self.run_only("doc-kinds"))
+            self.edit(REQ_REL, "issue: %s\n" % value, "")
+
+    def test_a_malformed_issue_field_is_an_error_in_any_document(self):
+        for value in ("12", "PR 12", "http://example.test/issues/12", "o/r#x"):
+            self.edit(GUIDE_REL, "kind: guide\n", "kind: guide\nissue: %s\n" % value)
+            self.assert_finding(self.run_only("doc-kinds"), "is not \"#N\"")
+            self.edit(GUIDE_REL, "issue: %s\n" % value, "")
+
+    def test_an_unquoted_issue_number_is_a_comment_and_named(self):
+        self.edit(REQ_REL, "status: draft\n", "status: draft\nissue: #12\n")
+        self.assert_finding(self.run_only("doc-kinds"), "quote")
+
     def test_frontmatter_after_a_leading_html_comment_is_accepted(self):
         self.write("docs/notes.md",
                    "<!-- generated: do not edit -->\n---\nkind: guide\n---\n\n# Notes\n")

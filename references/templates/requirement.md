@@ -6,6 +6,7 @@ id: <REQ-AREA-NNN>
 title: <short capability name>
 status: draft # spec stability: draft | stable | deprecated (draft binds once merged)
 implementation: proposed # build status: proposed | planned | in_progress | partial | landed | shipped | deferred | retired
+# issue: "#<N>" # optional: the issue this requirement came from ("#N", "owner/name#N" or a URL), quoted
 ---
 
 # <REQ-AREA-NNN> — <capability name>

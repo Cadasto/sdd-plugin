@@ -179,7 +179,7 @@ Headless runs: [headless.md](headless.md).
   `/sdd-triage --backlog` while its watermark is older than the merge, and `/sdd-close`.
 - `board [--json]` — one row per findings file: branch, passes, open counts, worktree, and with `--json` its
   open lines as `status --json` lists them (`findings`); no forge call, no write.
-- `start --agent <name> [--pr N] [--since-last] [--lane full|maintenance] [--base <ref>]` — a review pass's
+- `start --agent <name> [--pr N] [--since-last] [--lane full|maintenance] [--base <ref>] [--related <text>]…` — a review pass's
   preparation in one call: the pull request's threads pulled (its head in the checkout it runs in), the
   pass noted, the lane (the flag, the PR body's `Lane:` line, else `decide` with the normative-line
   count), and under `.sdd/review/<head>/` each reviewer's hunks, the drift gate's new lines, the settled
@@ -187,7 +187,8 @@ Headless runs: [headless.md](headless.md).
   same subject and polarity, pairs with the line it replaced); then the dispatch plan, which on the
   formal profile holds the document reviewer only when the range changed a normative line, a requirement
   or an ADR. It never runs the gate: the brief names
-  `.sdd/gate-<head>.log` when it exists.
+  `.sdd/gate-<head>.log` when it exists. `--related` names a sibling change in another repository, quoted
+  into the brief as data ([headless.md](headless.md#issues-and-change-sets)).
 - `scope [--json] [--since-last [--agent <name>]] [--base <ref>] [--diff <kind|reviewer>] [--start <agent>]` — the range a
   pass reads (§ Scope), its paths by kind and the reviewers' paths; `range: empty` when nothing is in it; `normative lines changed: n`, a hint for the lane;
   `--start <agent>` notes a pass and names the passes running beside it (noted under an hour ago); passes run side by side, and `record` clears its own agent's note. `--base` is written to the file; `--diff` prints the range's hunks for one kind or

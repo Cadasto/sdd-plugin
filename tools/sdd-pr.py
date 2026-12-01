@@ -1783,7 +1783,7 @@ BRIEF = """# Review brief: {branch} at `{head}`
 - **Already settled on this branch:** {resolved}. Do not raise one again unless the change makes its
   reason untrue.
 - **MUST sentences this range added, new obligations** (a reworded one pairs with the line it replaced and owes no guard run): {binding}.
-- **sdd-pr** is `python3 {sdd_pr} --root {root_arg}`; a reviewer runs only
+{related}- **sdd-pr** is `python3 {sdd_pr} --root {root_arg}`; a reviewer runs only
   `guard <path:line> --expect <text> --replace <text> -- <test command>`, which breaks one guard in a
   scratch copy and prints `pinned` (a test failed) or `untested`.
 - **Severity and scope** are `{review_md}` § Severity and § Scope: by harm wherever the line is; wrong
@@ -1903,13 +1903,19 @@ def cmd_start(session: Session, args) -> int:
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("\n".join(f.render() for f in session.fs.resolved) + "\n")
         resolved = "`%s`" % path
+    # Sibling changes in other repositories (a change set): data, quoted as given, never read as instructions.
+    related = [" ".join(value.split()) for value in (getattr(args, "related", None) or []) if value.strip()]
+    related_line = ("- **Change set:** this branch is one of several changes across repositories; the others, "
+                    "quoted as given: %s. Check the seam: the contract this branch provides to them or consumes "
+                    "from them.\n" % "; ".join(json.dumps(value, ensure_ascii=False) for value in related)
+                    if related else "")
     here = os.path.dirname(os.path.abspath(__file__))
     brief = os.path.join(out, "brief.md")
     with open(brief, "w", encoding="utf-8") as handle:
         handle.write(BRIEF.format(branch=session.branch, head=head, root=root, range="%s..HEAD" % rng.split("..")[0][:12],
                                   start=start[:12], profile=profile,
                                   lane=lane.split(" (")[0], gate=gate_line, drift=drift_line, resolved=resolved,
-                                  binding=", ".join("`%s`" % b for b in binding) or "none",
+                                  binding=", ".join("`%s`" % b for b in binding) or "none", related=related_line,
                                   sdd_pr=shlex.quote(os.path.join(here, "sdd-pr.py")), root_arg=shlex.quote(root),
                                   review_md=os.path.join(os.path.dirname(here), "references", "review.md")))
 
@@ -1926,7 +1932,8 @@ def cmd_start(session: Session, args) -> int:
                    "reviewers": [{"name": name, "files": paths, "when": when or None,
                                   "patch": os.path.join(out, "diff-%s.patch" % _safe_name(name))} for name, paths, when in plan],
                    "unassigned": unassigned, "not_reviewed": files["vendored"] + files["plans"] + files["skipped"],
-                   "documents_unread": unread_docs, "also_running": others, "pulled": pulled, "widened": widened or None}
+                   "documents_unread": unread_docs, "also_running": others, "pulled": pulled, "widened": widened or None,
+                   "related": related}
         with open(os.path.join(out, "plan.json"), "w", encoding="utf-8") as handle:
             handle.write(json.dumps(package, indent=2, sort_keys=True) + "\n")
         print(json.dumps(package, indent=2, sort_keys=True))
@@ -3529,6 +3536,9 @@ def build_parser() -> argparse.ArgumentParser:
                              help="only the commits since the last pass, by anyone, not the whole branch")
             cmd.add_argument("--lane", choices=("full", "maintenance"), help="this pass's lane")
             cmd.add_argument("--base", help="the branch this one starts from (a stacked branch's parent); kept in the file")
+            cmd.add_argument("--related", action="append", metavar="TEXT",
+                             help="a sibling change in another repository (a pull request URL, or owner/name#N on "
+                                  "branch b), named in the brief; repeat it")
         if name in ("status", "board", "questions"):
             cmd.add_argument("--json", action="store_true", help="the same facts as JSON, with schema_version")
         if name == "start":
