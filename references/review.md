@@ -131,6 +131,10 @@ whose path still exists, of every pull request merged after the front matter's `
 moves that watermark to the last merge read; the first harvest takes `--since`. With `forge: none` it carries nothing, the close-out having carried the lines, and only names the lines to re-check. `flip --carry` adds a deferred finding, and the close-out's
 lines when the maintainer carries them in the pull request; its comment then shows them
 carried, and `harvest` leaves them out. Both add each line once, under `## Unsorted`, defects first.
+With `backlog: issues` in the descriptor and a GitHub forge, both file each line as an issue labelled
+`sdd:backlog` instead (its text, location, origin, and a marker over its path and sentence), skip one an
+open or closed issue's marker already holds, and leave the file only its watermark; any other forge
+refuses. The consolidation below reads the file alone.
 
 The backlog is short, or it is noise. A defect reaches it only when it was not fixed in the branch that
 found it (§ Scope): the close-out carries the open `outside` defects without asking. A lead reaches it

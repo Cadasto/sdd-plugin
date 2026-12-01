@@ -13,9 +13,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - References: `traceability-schema.md` § 5 defines a requirement's optional `issue:` field; `headless.md` § Issues and change sets states the branch convention and `--related`.
 - Templates: `requirement.md` shows the optional `issue:` field, commented out.
 - Tools: `sdd-pr status` gives `Mergeable: no` while the branch adds a dependency that will not resolve once merged: a path outside the repository, or a branch, named by file and line.
+- Tools: with `backlog: issues` and a GitHub forge, `sdd-pr flip --carry` and `harvest` file each line as an issue labelled `sdd:backlog`, skipping one whose marker an issue already holds.
+- Templates: `sdd.yaml` shows the optional `backlog: issues` key, commented out.
 
 ### Changed
-- Scripts: the word limit for `references/review.md` rises from 3110 to 3190.
+- Skills: `sdd-close` step 3 carries the leftover defects to the backlog, a file or issues, committing `docs/backlog.md` only when it changed.
+- Scripts: the word limit for `references/review.md` rises from 3110 to 3250.
 
 ## [0.21.0] - 2026-11-30
 

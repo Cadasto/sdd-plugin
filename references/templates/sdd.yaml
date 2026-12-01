@@ -23,6 +23,7 @@ sdd:
   traceability: docs/specifications/traceability.yaml
 
   forge: auto                       # auto | github | azure-devops | none — how sdd-pr reaches the pull request
+  # backlog: issues                 # leftovers as issues labelled sdd:backlog (GitHub forge only); default: the file docs/backlog.md
 
   build_entrypoint: make            # make | task | just | npm
   ci_target: ci                     # the full PR gate

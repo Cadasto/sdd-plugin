@@ -34,7 +34,7 @@ import shutil
 import subprocess
 import tempfile
 from typing import Dict, List, Optional, Sequence, Tuple
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 try:
     import fcntl
@@ -1235,6 +1235,13 @@ class Forge:
     def merged(self, since: datetime.datetime) -> List[dict]:  # the _shape of each merged at or after ``since``
         raise CliError("no forge configured")
 
+    def issues(self, label: str) -> List[dict]:  # {"url", "body"}: every issue, open or closed, with ``label``
+        raise CliError("no forge configured")
+
+    def file_issue(self, title: str, body: str, label: str) -> str:
+        """Open one issue labelled ``label``, the label created when missing; return its address."""
+        raise CliError("no forge configured")
+
 
 
 THREADS_QUERY = (
@@ -1265,6 +1272,7 @@ class GitHubForge(Forge):
         #: Each pull request read in this run, by number. Every `gh` call is a round trip, and GitHub
         #: throttles a client that sends many, so `checks` reuses the read that found the pull request.
         self._read: Dict[int, dict] = {}
+        self._labels: set = set()  # the labels known to exist, so each is looked up once per run
 
     def _seen(self, shaped: dict) -> dict:
         """Keep a pull request just read, and its owner and repository when its URL names them."""
@@ -1396,6 +1404,28 @@ class GitHubForge(Forge):
         data = _json(run_cli(["gh", "pr", "list", "--state", "merged", "--search", "merged:>=" + since.strftime("%Y-%m-%d"),
                               "--limit", "1000", "--json", "number,headRefOid,headRefName,baseRefName,url,state,mergedAt"]))
         return [self._shape(d) for d in data or []]
+
+    def issues(self, label):
+        owner, name = self._owner_name()
+        listed = _json_pages(run_cli(["gh", "api", "repos/%s/%s/issues?state=all&labels=%s&per_page=100"
+                                      % (owner, name, quote(label, safe="")), "--paginate"]))
+        # The issues listing holds pull requests too; they carry a `pull_request` key.
+        return [{"url": i.get("html_url") or "", "body": i.get("body") or ""}
+                for i in listed if isinstance(i, dict) and "pull_request" not in i]
+
+    def file_issue(self, title, body, label):
+        owner, name = self._owner_name()
+        if label not in self._labels:
+            try:
+                run_cli(["gh", "api", "repos/%s/%s/labels/%s" % (owner, name, quote(label, safe=""))])
+            except CliError:
+                run_cli(["gh", "api", "repos/%s/%s/labels" % (owner, name), "--method", "POST", "--input", "-"],
+                        stdin=json.dumps({"name": label, "color": "ededed",
+                                          "description": "A lead a review left for a later change"}))
+            self._labels.add(label)
+        created = _json(run_cli(["gh", "api", "repos/%s/%s/issues" % (owner, name), "--method", "POST", "--input", "-"],
+                                stdin=json.dumps({"title": title, "body": body, "labels": [label]})))
+        return created.get("html_url") or "#%s" % created.get("number", "?")
 
 
 class AzureDevOpsForge(Forge):
@@ -2718,6 +2748,64 @@ def carry(root: str, items: List[Tuple[Finding, str]], watermark: str = "", glob
     return len(new)
 
 
+#: `backlog: issues` in the descriptor: each carried line becomes an issue with this label (review.md § The backlog).
+BACKLOG_LABEL = "sdd:backlog"
+MARKER = "<!-- sdd-backlog: %s -->"
+MARKER_RE = re.compile(r"<!-- sdd-backlog: ([0-9a-f]{16}) -->")
+ISSUES_HEAD = ("---\nkind: plan\n---\n# Backlog\n\nThe backlog is kept as issues labelled `%s` (`backlog: issues` in "
+               "`docs/.sdd.yaml`); this file keeps only the harvest's watermark.\n" % BACKLOG_LABEL)
+
+
+def backlog_issues(session: "Session") -> bool:
+    """Whether the descriptor keeps the backlog as issues; refused on a forge other than GitHub."""
+    mode = str(_setting(session.data, "backlog") or "file")
+    if mode not in ("file", "issues"):
+        raise CliError("backlog: '%s' in %s is not file | issues" % (mode, DESCRIPTOR))
+    if mode == "issues" and session.forge.name != "github":
+        raise CliError("backlog: issues in %s needs the GitHub forge, and this one is %s; set backlog: file or remove "
+                       "the key" % (DESCRIPTOR, session.forge.name))
+    return mode == "issues"
+
+
+def fingerprint(finding: Finding) -> str:
+    """One line's identity across issues: its path and its sentence, lower case, spaces collapsed; no line
+    number, since lines move."""
+    text = "%s\n%s" % (finding.path, " ".join(finding.text.lower().split()))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def issue_for(finding: Finding, origin: str) -> Tuple[str, str]:
+    """An issue's title and body for one carried line; the text is the reviewer's, shown as written."""
+    title = "%s: %s" % (finding.path, finding.text)
+    rows = [md_escape(finding.text), "", "- Location: `%s`" % finding.anchor]
+    if finding.severity in BLOCKING:
+        rows.append("- Severity: %s" % finding.severity)
+    rows += ["- %s: %s" % (label, md_escape(finding.fields[key]))
+             for key, label in (("evidence", "Evidence"), ("fix", "Fix"), ("by", "Found by")) if finding.fields.get(key)]
+    rows += ["- From: %s" % md_escape(origin), "",
+             "A lead, not a finding: verify it before acting.", MARKER % fingerprint(finding)]
+    return (title if len(title) <= 120 else title[:119].rstrip() + "…"), "\n".join(rows) + "\n"
+
+
+def carry_issues(session: "Session", items: List[Tuple[Finding, str]]) -> Tuple[List[str], int]:
+    """Each item as an issue labelled sdd:backlog, unless one, open or closed, carries its marker: the
+    address of each item's issue, in order, and how many were new."""
+    known: Dict[str, str] = {}
+    for issue in session.forge.issues(BACKLOG_LABEL) if items else []:
+        for mark in MARKER_RE.findall(issue["body"]):
+            known.setdefault(mark, issue["url"])
+    urls: Dict[int, str] = {}
+    new = 0
+    for index in sorted(range(len(items)), key=lambda i: priority(items[i][0], session.globs)):  # defects first
+        finding, origin = items[index]
+        mark = fingerprint(finding)
+        if mark not in known:
+            known[mark] = session.forge.file_issue(*issue_for(finding, origin), label=BACKLOG_LABEL)
+            new += 1
+        urls[index] = known[mark]
+    return [urls[i] for i in range(len(items))], new
+
+
 def _front_matter_end(lines: List[str]) -> int:
     """The index of the line closing the backlog's front matter, or -1 when it has none."""
     if not lines or lines[0].strip() != "---":
@@ -2809,10 +2897,18 @@ def cmd_flip(session: Session, args) -> int:
                 git(session.root, "merge-base", "--is-ancestor", full, remote)
             except CliError:
                 raise CliError("flip: %s is not on %s yet; push first" % (full[:7], remote))
-    new = 0
+    new, issues = 0, []
     if action == "carry":
         session.guard()
-        new = carry(session.root, [(f, session.branch) for f in targets], globs=session.globs)
+        if backlog_issues(session):
+            try:
+                pr = session.pr(required=False)
+            except CliError:
+                pr = None
+            origin = session.branch + (" (pull request #%d)" % pr["number"] if pr else "")
+            issues, new = carry_issues(session, [(f, origin) for f in targets])
+        else:
+            new = carry(session.root, [(f, session.branch) for f in targets], globs=session.globs)
     for finding in targets:
         if action == "dropped":
             if finding.fields.get("comment"):
@@ -2822,7 +2918,7 @@ def cmd_flip(session: Session, args) -> int:
                 fs.items.remove(finding)
             continue
         if action == "carry":
-            finding.status, finding.fields["deferred"] = "deferred", BACKLOG
+            finding.status, finding.fields["deferred"] = "deferred", issues[targets.index(finding)] if issues else BACKLOG
             continue
         finding.status = action
         if action == "fixed":
@@ -2831,7 +2927,9 @@ def cmd_flip(session: Session, args) -> int:
             finding.fields[action] = _clean(getattr(args, action))
     session.save()
     plural = "" if len(targets) == 1 else "s"
-    if action == "carry":
+    if action == "carry" and issues:
+        print("flip: %d line%s carried to issues labelled %s, %d new" % (len(targets), plural, BACKLOG_LABEL, new))
+    elif action == "carry":
         print("flip: %d line%s carried to %s, %d new there; commit it" % (len(targets), plural, BACKLOG, new))
     else:
         print("flip: %d line%s %s" % (len(targets), plural, action))
@@ -2880,6 +2978,7 @@ def cmd_harvest(session: Session, args) -> int:
     """The open suggestions of every pull request merged since the backlog's watermark, carried to it.
     Without a forge there are no comments (the close-out carried its lines): only the re-check runs."""
     forge = session.forge.name != "none"
+    as_issues = backlog_issues(session)
     start, inclusive = harvest_start(session, args.since or "", get_watermark(read_backlog(session.root)))
     prs = []
     for pr in session.forge.merged(start) if forge else []:
@@ -2921,10 +3020,19 @@ def cmd_harvest(session: Session, args) -> int:
     # The lines to re-check: since the last harvest, or, on the first, since --since.
     for line in recheck(session, get_watermark(read_backlog(session.root)) or (iso(start) if args.since else "")):
         print("re-check, its path changed since the last harvest: " + line[2:])
-    added = carry(session.root, items, mark, session.globs, full=False)
+    if as_issues:
+        # The lines become issues; the file keeps only the watermark.
+        added = carry_issues(session, items)[1]
+        path = os.path.join(session.root, *BACKLOG.split("/"))
+        lines = read_backlog(session.root) if os.path.exists(path) else ISSUES_HEAD.splitlines()
+        set_watermark(lines, mark)
+        write_backlog(session.root, lines)
+    else:
+        added = carry(session.root, items, mark, session.globs, full=False)
     print("harvest: %d line%s carried to %s, %d already there, %d settled in their pull request, %d left out; "
-          "%s: %s; commit it" % (added, "" if added == 1 else "s", BACKLOG, len(items) - added, settled, len(gone),
-                                 WATERMARK, mark))
+          "%s: %s; commit it" % (added, "" if added == 1 else "s",
+                                 "issues labelled %s" % BACKLOG_LABEL if as_issues else BACKLOG, len(items) - added,
+                                 settled, len(gone), WATERMARK, mark))
     return 0
 
 
