@@ -4257,5 +4257,87 @@ class TestStartJson(GitHubCase):
         self.assertNotIn("Change set", Path(plan["brief"]).read_text(encoding="utf-8"))
 
 
+class TestDependencies(RepoCase):
+    """status refuses a merge while the branch adds a dependency that will not resolve once merged."""
+
+    CASES = (
+        # (manifest, added line, blocks)
+        ("go.mod", "replace example.com/lib => ../lib", True),
+        ("go.mod", "\texample.com/lib v1.0.0 => /home/dev/lib // local", True),
+        ("svc/go.mod", "replace example.com/lib => ../lib", False),  # a sibling module of the same repository
+        ("go.mod", "replace example.com/lib => ./third_party/lib", False),
+        ("go.mod", "replace example.com/lib => example.com/fork v1.2.0", False),
+        ("package.json", '    "lib": "file:../lib",', True),
+        ("package.json", '    "lib": "link:/opt/lib",', True),
+        ("web/package.json", '    "ui": "file:../packages/ui",', False),
+        ("package.json", '    "lib": "github:o/lib#feature-x",', True),
+        ("package.json", '    "lib": "git+https://example.test/o/lib.git#cs-4-shared",', True),
+        ("package.json", '    "lib": "o/lib#v1.4.0",', False),
+        ("package.json", '    "lib": "git+https://example.test/o/lib.git#3f2a1bc",', False),
+        ("package.json", '    "homepage": "https://example.test/o/lib#readme",', False),
+        ("composer.json", '            "url": "../lib"', True),
+        ("composer.json", '            "url": "packages/*"', False),
+        ("composer.json", '            "url": "https://example.test/o/lib"', False),
+        ("composer.json", '        "o/lib": "dev-feature-x",', True),
+        ("composer.json", '        "o/lib": "dev-main as 1.x-dev",', False),
+        ("composer.json", '        "o/lib": "^2.1",', False),
+        ("Cargo.toml", 'lib = { path = "../lib", version = "1" }', True),
+        ("Cargo.toml", 'lib = { path = "crates/lib" }', False),
+        ("requirements.txt", "-e ../lib", True),
+        ("requirements-dev.txt", "--editable=/srv/lib[test]", True),
+        ("requirements.txt", "lib @ file:///srv/lib", True),
+        ("requirements.txt", "-e .  # this package", False),
+        ("requirements.txt", "-e git+https://example.test/o/lib.git@main#egg=lib", False),
+        ("requirements.txt", "lib==1.2.0", False),
+        ("pyproject.toml", 'lib = { path = "../lib", develop = true }', True),
+        ("pyproject.toml", '  "lib @ file:///srv/lib",', True),
+        ("pyproject.toml", 'pythonpath = ["../src"]', False),
+    )
+
+    def test_each_manifest_kind_and_what_stays_inside_the_repository(self):
+        for manifest, line, blocks in self.CASES:
+            self.assertEqual(blocks, bool(sdd_pr.dependency_problems(manifest, line)), (manifest, line))
+        self.assertEqual(['"../lib", outside the repository'], sdd_pr.dependency_problems("go.mod", "replace a => ../lib"))
+        self.assertEqual(['"#feature-x", a branch'], sdd_pr.dependency_problems("package.json", '"a": "o/a#feature-x"'))
+
+    DIFF = (
+        "diff --git a/go.mod b/go.mod\n--- a/go.mod\n+++ b/go.mod\n@@ -3,0 +4,2 @@\n"
+        "+require example.com/lib v1.0.0\n+replace example.com/lib => ../lib\n"
+        "diff --git a/package.json b/package.json\n--- a/package.json\n+++ b/package.json\n@@ -5 +5 @@\n"
+        '-    "old": "file:../old",\n+    "lib": "o/lib#cs-4-shared",\n'
+        "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1,0 +2 @@\n"
+        "+replace example.com/lib => ../lib\n"
+    )
+
+    def status(self, diff):
+        self.descriptor(forge="none")
+        self.findings(FILE_CLEAN)
+        fake = self.use([(lambda argv: "-U0" in argv and any(a.startswith(":(glob)") for a in argv), diff)]
+                        + git_routes())
+        code, out, err = self.run_main("status")
+        self.assertEqual(0, code, err)
+        return out, json.loads(self.run_main("status", "--json")[1]), fake
+
+    def test_status_names_each_added_dependency_that_will_not_resolve(self):
+        out, data, fake = self.status(self.DIFF)
+        self.assertEqual("no", data["mergeable"])
+        self.assertEqual(["go.mod:5 adds a dependency that will not resolve once merged (\"../lib\", outside the repository)",
+                          "package.json:5 adds a dependency that will not resolve once merged (\"#cs-4-shared\", a branch)"],
+                         data["reasons"])
+        self.assertIn("Mergeable: no — go.mod:5 adds a dependency", out)
+        self.assertIn("Next: point go.mod:5 at a release", out)
+        # The range is the branch's own: from the merge base to HEAD.
+        [call] = [a for a in fake.called("-U0") if any(x.startswith(":(glob)") for x in a)][:1]
+        self.assertEqual([MB, "HEAD"], call[call.index("-U0") + 1:call.index("--")])
+
+    def test_a_line_the_branch_did_not_add_never_blocks(self):
+        # A pre-existing dependency is context or removed in the branch's diff, never an added line.
+        diff = ("--- a/go.mod\n+++ b/go.mod\n@@ -4,2 +4,2 @@\n replace example.com/lib => ../lib\n"
+                "-replace example.com/old => ../old\n+require example.com/new v1.0.0\n")
+        out, data, _ = self.status(diff)
+        self.assertEqual("yes", data["mergeable"], data["reasons"])
+        self.assertNotIn("will not resolve", out)
+
+
 if __name__ == "__main__":
     unittest.main()

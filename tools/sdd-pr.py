@@ -27,6 +27,7 @@ import html
 import importlib.util
 import json
 import os
+import posixpath
 import re
 import shlex
 import shutil
@@ -965,6 +966,123 @@ def _is_plan(root: str, path: str, start: str = "") -> bool:
     except (OSError, UnicodeDecodeError, CliError, gate().YamlError):
         return False
     return isinstance(front, dict) and str(front.get("kind", "")).strip() == "plan"
+
+
+# ---------------------------------------------------------------- dependencies that will not resolve once merged
+#: The manifests whose lines the branch added status reads for a path outside the repository or a branch.
+MANIFESTS = ("go.mod", "package.json", "composer.json", "Cargo.toml", "pyproject.toml", "requirements*.txt")
+#: A git dependency's ref that is a commit or reads as a release tag, not a branch.
+PINNED_REF = re.compile(r"^([0-9a-f]{7,40}|v?\d+(\.\d+)*([-+.][0-9A-Za-z.-]*)?|semver:.*)$")
+NPM_GIT = re.compile(r"^(git\+|git:|github:|gitlab:|bitbucket:|gist:)|^[\w.-]+/[\w.-]+#|\.git#")
+JSON_PAIR = re.compile(r'"([^"\\]+)"\s*:\s*"([^"\\]*)"')
+TOML_PATH = re.compile(r'\bpath\s*=\s*["\']([^"\']+)["\']')
+FILE_URL = re.compile(r"\bfile:([^\s\"',;\]]+)")
+
+
+def added_lines(diff_text: str) -> Dict[str, List[Tuple[int, str]]]:
+    """The lines each file's hunks add, with their new-side line numbers; context and removed lines are not."""
+    out: Dict[str, List[Tuple[int, str]]] = {}
+    path, number = None, 0
+    for raw in diff_text.splitlines():
+        if raw.startswith("+++ "):
+            target = raw[4:].strip()
+            path = None if target == "/dev/null" else (target[2:] if target.startswith("b/") else target)
+            continue
+        if raw.startswith("--- ") or raw.startswith("diff ") or raw.startswith("index "):
+            continue
+        match = HUNK.match(raw)
+        if match:
+            number = int(match.group(1))
+            continue
+        if path is None:
+            continue
+        if raw.startswith("+"):
+            out.setdefault(path, []).append((number, raw[1:]))
+            number += 1
+        elif raw.startswith(" "):
+            number += 1
+    return out
+
+
+def _outside(manifest: str, target: str) -> str:
+    """How a filesystem path a manifest names fails once merged: absolute, or outside the repository; ""
+    when it stays inside, as a monorepo's sibling package does."""
+    target = target.strip()
+    if not target or "$" in target:
+        return ""
+    if target.startswith(("/", "~", "\\\\")) or re.match(r"^[A-Za-z]:[\\/]", target):
+        return '"%s", an absolute path' % target
+    joined = posixpath.normpath(posixpath.join(posixpath.dirname(manifest), target.replace("\\", "/")))
+    return '"%s", outside the repository' % target if joined == ".." or joined.startswith("../") else ""
+
+
+def _file_target(value: str) -> str:
+    """A `file:` URL's path: `file:../x` is relative, `file:///x` absolute."""
+    value = value[len("file:"):] if value.startswith("file:") else value
+    return value[2:] if value.startswith("//") else value
+
+
+def dependency_problems(manifest: str, text: str) -> List[str]:
+    """What in one added manifest line will not resolve once the branch is merged."""
+    name = manifest.rsplit("/", 1)[-1]
+    found: List[str] = []
+    if name == "go.mod":
+        match = re.search(r"=>\s*(\S+)", text.split("//", 1)[0])
+        target = match.group(1) if match else ""
+        if target.startswith(("./", "../", "/")) or target in (".", "..") or re.match(r"^[A-Za-z]:[\\/]", target):
+            found.append(_outside(manifest, target))
+    elif name == "package.json":
+        for _, value in JSON_PAIR.findall(text):
+            if value.startswith(("file:", "link:")):
+                found.append(_outside(manifest, _file_target("file:" + value.split(":", 1)[1])))
+            elif "#" in value and NPM_GIT.search(value):
+                ref = value.rsplit("#", 1)[1]
+                if ref and not PINNED_REF.match(ref):
+                    found.append('"#%s", a branch' % ref)
+    elif name == "composer.json":
+        for key, value in JSON_PAIR.findall(text):
+            if key == "url" and "://" not in value and not value.startswith("git@"):
+                found.append(_outside(manifest, value))
+            elif "/" in key and value.startswith("dev-"):
+                branch = re.split(r"[\s#|,]", value[len("dev-"):], maxsplit=1)[0]
+                if branch not in ("main", "master"):
+                    found.append('"%s", a branch' % value)
+    elif name in ("Cargo.toml", "pyproject.toml"):
+        found += [_outside(manifest, target) for target in TOML_PATH.findall(text.split("#", 1)[0])]
+        if name == "pyproject.toml":
+            found += [_outside(manifest, _file_target(target)) for target in FILE_URL.findall(text)]
+    elif fnmatch.fnmatch(name, "requirements*.txt"):
+        line = re.split(r"(?:^|\s)#", text, maxsplit=1)[0].strip()
+        match = re.match(r"^(?:-e|--editable)(?:\s+|=)(\S+)", line)
+        url = FILE_URL.search(line)
+        target = (match.group(1) if match else line.split()[0] if line.startswith((".", "/", "~"))
+                  else url.group(0) if url else "")
+        if target.startswith("file:"):
+            target = _file_target(target)
+        elif "://" in target or target.startswith("git+"):
+            target = ""  # a version-control or web URL, not a path
+        found.append(_outside(manifest, re.sub(r"\[[^\]]*\]$", "", target.split("#", 1)[0])))
+    return [problem for problem in found if problem]
+
+
+def unresolvable_dependencies(root: str, base: str) -> List[str]:
+    """Each line the branch added, from its merge base to HEAD, that names a dependency outside the
+    repository or on a branch: none blocks that was there before the branch (references/review.md § The tool)."""
+    try:
+        merge_base = git(root, "merge-base", base_ref(root, base), "HEAD").strip()
+        diff = git(root, "diff", "--no-ext-diff", "-U0", merge_base, "HEAD", "--",
+                   *[":(glob)**/" + name for name in MANIFESTS])
+    except CliError:
+        return []
+    reasons = []
+    for path, lines in sorted(added_lines(diff).items()):
+        name = path.rsplit("/", 1)[-1]
+        if not any(fnmatch.fnmatch(name, pattern) for pattern in MANIFESTS):
+            continue
+        for number, text in lines:
+            for problem in dependency_problems(path, text):
+                reasons.append("%s:%d adds a dependency that will not resolve once merged (%s)" % (path, number, problem))
+    return reasons
 
 
 def changed_files(root: str, rng: Optional[str], globs: List[str], vendored: str = "",
@@ -2075,6 +2193,10 @@ def status_report(session: Session) -> Tuple[List[str], dict]:
         reasons.append(", ".join(parts) + " open")
     unmirrored = [f for f in fs.blocking if not f.fields.get("forge") and "unanchored" not in f.flags]
     nxt = ("sdd-pr post --pr %d" % pr["number"] if live and unmirrored else "/sdd-triage") if reasons else ""
+    dependencies = unresolvable_dependencies(session.root, session.base())
+    if dependencies:
+        reasons.extend(dependencies)
+        nxt = nxt or "point %s at a release, a commit or a path inside the repository" % dependencies[0].split(" ", 1)[0]
     # The budget (review.md § Passes): after the latest `maintainer` pass (pull writes one for their threads),
     # one more pass once code or a MUST changed since the last pass; any pass after it spends the budget.
     # The pass Next names reads the whole branch.

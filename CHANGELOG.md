@@ -12,9 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Tools: `sdd-check`'s `doc-kinds` family checks an optional `issue:` frontmatter value: `"#N"`, `"owner/name#N"` or an `https://` URL.
 - References: `traceability-schema.md` § 5 defines a requirement's optional `issue:` field; `headless.md` § Issues and change sets states the branch convention and `--related`.
 - Templates: `requirement.md` shows the optional `issue:` field, commented out.
+- Tools: `sdd-pr status` gives `Mergeable: no` while the branch adds a dependency that will not resolve once merged: a path outside the repository, or a branch, named by file and line.
 
 ### Changed
-- Scripts: the word limit for `references/review.md` rises from 3110 to 3140.
+- Scripts: the word limit for `references/review.md` rises from 3110 to 3190.
 
 ## [0.21.0] - 2026-11-30
 

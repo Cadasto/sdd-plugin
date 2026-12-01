@@ -173,7 +173,10 @@ Headless runs: [headless.md](headless.md).
   with a `#key`;
   on a forge, the threads the file does not know and the checks;
   then `Mergeable: yes` or `Mergeable: no — <reasons>` (no pull request, a closed one or an unreachable
-  forge is a reason), and `Next: <command>`: `post` while a line is not on the pull request, `/sdd-triage` while one blocks,
+  forge is a reason, and so is each dependency line the range adds from the merge base that will not
+  resolve once merged, by file and line: a path out of the repository in `go.mod`, `package.json`,
+  `composer.json`, `Cargo.toml`, `pyproject.toml` or `requirements*.txt`, or a branch in a `package.json`
+  git spec or a `composer.json` `dev-` constraint), and `Next: <command>`: `post` while a line is not on the pull request, `/sdd-triage` while one blocks,
   `/sdd-review` after a code change or a written MUST once the maintainer has reviewed, until the pass budget is spent (§ Passes), and `/sdd-close` on a draft with nothing else open. A merged pull
   request at HEAD prints `Mergeable: merged`, what is left to carry, the lines that wait for
   `/sdd-triage --backlog` while its watermark is older than the merge, and `/sdd-close`.

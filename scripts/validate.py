@@ -472,7 +472,7 @@ WORD_BUDGETS = {
     "skills/sdd-specify/SKILL.md": 991,
     "skills/sdd-trace/SKILL.md": 430,
     "skills/spec-driven-development/SKILL.md": 680,
-    "references/review.md": 3140,
+    "references/review.md": 3190,
     "references/artefact-prose.md": 800,
     "agents/sdd-doc-reviewer.md": 1094,
     "agents/sdd-spec-conformance-reviewer.md": 1015,
