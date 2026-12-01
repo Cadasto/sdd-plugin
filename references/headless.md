@@ -84,7 +84,8 @@ given an issue.
   Conventional Commits type. A change set, one change across repositories under a parent issue P, uses
   `<type>/cs-<P>-<slug>` in each repository it touches.
 - **Documents.** A document drafted from an issue names it in its frontmatter `issue:`
-  ([traceability-schema.md § 5](traceability-schema.md#5-the-issue-field)).
+  ([traceability-schema.md § 5](traceability-schema.md#5-the-issue-field)); `/sdd-intake` drafts them and
+  stops at the spec gate.
 - **Reviews.** `sdd-pr start --related <text>`, repeated, names each sibling change of a change set, as a
   pull request's address or `owner/name#N on branch b`. The brief gains one line listing them, quoted as
   given, that tells reviewers to check the seam, the contract this branch provides to them or consumes from

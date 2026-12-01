@@ -4263,7 +4263,7 @@ class TestDependencies(RepoCase):
     CASES = (
         # (manifest, added line, blocks)
         ("go.mod", "replace example.com/lib => ../lib", True),
-        ("go.mod", "\texample.com/lib v1.0.0 => /home/dev/lib // local", True),
+        ("go.mod", "\texample.com/lib v1.0.0 => /srv/lib // local", True),
         ("svc/go.mod", "replace example.com/lib => ../lib", False),  # a sibling module of the same repository
         ("go.mod", "replace example.com/lib => ./third_party/lib", False),
         ("go.mod", "replace example.com/lib => example.com/fork v1.2.0", False),

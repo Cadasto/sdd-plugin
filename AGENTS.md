@@ -10,7 +10,7 @@ It encodes the **spec-anchored** rung of SDD: the specification is the source of
 
 - **The rules** (the rigour ladder, document kinds and zones, RFC-2119, identifiers, status, traceability, the profiles, delivery, the lanes, review, anti-patterns) live in **[`references/sdd-methodology.md`](references/sdd-methodology.md)**; the machine formats (`traceability.yaml`, `.sdd.yaml`) in **[`references/traceability-schema.md`](references/traceability-schema.md)**.
 - **The loop:** `Specify → (Clarify) → Plan → Tasks → Implement → Verify → Close out`, under a constitution of document-kind boundaries.
-- **Out of scope:** exploration before a requirement exists (a general engineering plugin such as superpowers fits there; the router skill states the seam) and language-specific code review (each consuming repository names its own reviewers).
+- **Out of scope:** open-ended exploration before a requirement exists (a general engineering plugin such as superpowers fits there; the router skill states the seam; `/sdd-intake`, on request only, takes one idea to draft documents) and language-specific code review (each consuming repository names its own reviewers).
 
 ## Public-safety constraint (IMPORTANT)
 
@@ -38,12 +38,13 @@ Skills, agents, references, tools and hook scripts are shared by both hosts; man
 
 The **spec, document and traceability layer** and the **delivery pipeline on it**: workers → review → triage → close-out.
 
-### Skills (8)
+### Skills (9)
 | Skill | Purpose |
 |-------|---------|
 | `spec-driven-development` | The always-on router: explains the methodology, routes intent, names where a general engineering plugin fits, keeps a new capability spec-first and a maintainer's instruction on shipped code code-first |
 | `sdd-scaffold` | Initialises the `docs/` tree, templates, `AGENTS.md`, process docs and descriptor; vendors the gate and wires `spec-check`; suggests `agents.reviewers` from the build manifests; idempotent, `--upgrade` tops up an older scaffold |
 | `sdd-specify` | Authors the `REQ` (capability and acceptance), the RFC-2119 `SPEC §` and the `ADR`; assigns identifiers; wires traceability |
+| `sdd-intake` | On request only (`disable-model-invocation`): one idea, an issue or text, through research to a design note and draft documents carrying `issue:`, on a branch named for the issue; commits by path, pushes nothing, stops at the spec gate |
 | `sdd-deliver` | Drives delivery: the dispatch gate by profile and lane (the maintainer's lane is final), `sdd-implementer` workers (in sequence; a parallel wave only for large tasks with disjoint files, on the one branch), the per-task gate when `task_review` is on, the first review pass, the pull request as a draft (ready for review only on request) |
 | `sdd-close` | The close-out in the pull request (`REQ` shipped, the acceptance ticks, the changelog line, `generate`, the PR body, ready), the small `outside` defects fixed, the leftover defects carried to the backlog there, and one question: which leads go with them; after the merge, `sdd-pr clean`. Never merges or closes a pull request |
 | `sdd-review` | One review pass over the whole branch (`--since-last`: only the commits since the last pass) with the reviewers the profile, lane and changed files call for, prepared by `sdd-pr start`, into the findings file; mirrors them, one comment per pass |
@@ -62,7 +63,7 @@ The **spec, document and traceability layer** and the **delivery pipeline on it*
 | Tool | Purpose |
 |------|---------|
 | `sdd-check` | The vendored drift gate (`check`, `generate`, `context`, `selftest`): the chain in both directions, the mechanical prose lints, every derived index from one source; reads the profile |
-| `sdd-pr` | The findings file in the clone's git directory and its GitHub or Azure DevOps mirror: `add`, `flip`, `record`, `rename` (and `pull`, `post`, `resolve`) make every write; `status` prints `Mergeable` and `Next` (`--json` for a program); `board` every branch's findings at a glance; `start` a review pass's preparation in one call; `scope` the range a pass reads; `post` one comment per pass (who reviewed, the counts, its new lines that do not block) and a review only for the inline threads; `harvest` merged pull requests' leftovers and `flip --carry` this branch's to `docs/backlog.md`; `guard` one guard-removal proof in a scratch worktree; `clean` the merged branch, its worktree and its findings file; `brief` a worker brief with the branch, worktree, worker skills and code index filled in; for headless runs, `ready` the delivery notes' ready line, `ask` and `questions` the maintainer's questions, `start --json` and `add --json` the review package and findings as data; never the PR body |
+| `sdd-pr` | The findings file in the clone's git directory and its GitHub or Azure DevOps mirror: `add`, `flip`, `record`, `rename` (and `pull`, `post`, `resolve`) make every write; `status` prints `Mergeable` and `Next` (`--json` for a program); `board` every branch's findings at a glance; `start` a review pass's preparation in one call; `scope` the range a pass reads; `post` one comment per pass (who reviewed, the counts, its new lines that do not block) and a review only for the inline threads; `harvest` merged pull requests' leftovers and `flip --carry` this branch's to `docs/backlog.md`, or to `sdd:backlog` issues with `backlog: issues`; `guard` one guard-removal proof in a scratch worktree; `clean` the merged branch, its worktree and its findings file; `brief` a worker brief with the branch, worktree, worker skills and code index filled in; for headless runs, `ready` the delivery notes' ready line, `ask` and `questions` the maintainer's questions, `start --json` and `add --json` the review package and findings as data, `start --related` a change set's siblings; never the PR body |
 
 ### Hooks
 - **SessionStart** (`session-start.sh`): in an SDD repository, the profile, the `/sdd-*` surface and an orientation (plugin version and any mismatch with the vendored gate, branch, open findings, the backlog's size, the gate's verdict); elsewhere, a scaffold pointer when `docs/` exists.
