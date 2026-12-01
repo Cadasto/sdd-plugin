@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Tools: `sdd-pr board --json` gives each branch's open lines and suggestions as `findings`, as `status --json` does, still without a forge call.
+
+### Changed
+- Scripts: the word limit for `references/review.md` rises from 3110 to 3125.
+
 ## [0.21.0] - 2026-11-30
 
 Headless orchestration. A program that runs the skills without a person at the keyboard can now ask the maintainer through `sdd-pr ask`, read the delivery's ready line, and get the review package, findings, re-review rule and reviewer roster as JSON; `references/headless.md` lists what it can rely on. Everything is opt-in, so an interactive session behaves as before. Only the version line of `sdd-check` changed; re-vendoring it is optional. Moving a repository from 0.20.x is described in `docs/upgrading.md`.

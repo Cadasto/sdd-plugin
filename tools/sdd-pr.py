@@ -2169,7 +2169,8 @@ def cmd_board(session: Session, args) -> int:
                      notes=os.path.abspath(notes) if os.path.exists(notes) else None,
                      ready=ready_sha(notes) if os.path.exists(notes) else None,
                      open={"critical": counts["critical"], "important": counts["important"],
-                           "outside": len(fs.outside), "suggestions": len(fs.suggestions)})
+                           "outside": len(fs.outside), "suggestions": len(fs.suggestions)},
+                     findings=[finding_data(f) for f in fs.open + fs.suggestions])
         branches.append(entry)
     if getattr(args, "json", False):
         print(json.dumps({"schema_version": BOARD_SCHEMA, "command": "board", "plugin_version": __version__,

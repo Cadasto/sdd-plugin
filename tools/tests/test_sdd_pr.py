@@ -4040,6 +4040,20 @@ class TestBoard(RepoCase):
         self.assertFalse([a for a, _ in fake.calls if a[0] in ("gh", "az")])
         self.assertEqual(FILE_OPEN_IMPORTANT, self.read_findings())
 
+    def test_board_gives_each_branchs_open_lines_as_status_does(self):
+        self.descriptor(forge="none")
+        both = FILE_OPEN_IMPORTANT.replace("## Suggestions\n", "## Suggestions\n- b.go:3 · cache the regexp · by: codex\n")
+        self.findings(both)
+        self.findings(FILE_CLEAN.replace("feat/x", "fix/y"), branch="fix/y")
+        self.use(self.routes(branch="feat/x"))
+        x, y = json.loads(self.run_main("board", "--json")[1])["branches"]
+        status = json.loads(self.run_main("status", "--json")[1])["findings"]
+        self.assertEqual(status, x["findings"])
+        self.assertEqual([("open", "important", "a.go", "5", False, "claude"), ("suggestion", None, "b.go", "3", False, "codex")],
+                         [(f["status"], f["severity"], f["path"], f["line"], f["outside"], f["by"]) for f in x["findings"]])
+        # The resolved line is not listed; the suggestion is.
+        self.assertEqual([("suggestion", "a.go", "rename `n` to `count`")], [(f["status"], f["path"], f["text"]) for f in y["findings"]])
+
     def test_board_text_and_an_unreadable_file(self):
         self.descriptor(forge="none")
         self.findings(FILE_OPEN_IMPORTANT)
