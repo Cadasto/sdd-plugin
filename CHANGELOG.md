@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-02
+
+Intake, issues and change sets. `/sdd-intake`, run only on request, takes one idea to a design note and draft documents and stops at the spec gate; documents can name their issue, and a change set's siblings reach the reviewers through `start --related`. `status` now blocks a merge while the branch adds a dependency that will not resolve once merged, and a repository can opt in to keeping its backlog as GitHub issues. `sdd-check` checks the new `issue:` value; re-vendoring it is optional. Moving a repository from 0.21.x is described in `docs/upgrading.md`.
+
 ### Added
 - Skills: `sdd-intake`, run only on request, takes one idea or issue through research to a design note and draft documents on its branch, and stops at the spec gate.
 - Tools: `sdd-pr board --json` gives each branch's open lines and suggestions as `findings`, as `status --json` does, still without a forge call.

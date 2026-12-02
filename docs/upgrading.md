@@ -2,6 +2,15 @@
 
 This page is for maintainers of a repository scaffolded by an earlier version of the plugin. It lists, per release, what changed for an existing repository and the steps to bring it up to date, by `/sdd-scaffold --upgrade` or by hand. A repository that has never been scaffolded starts from the [quick start](quick-start.md) instead.
 
+## From 0.21.x to 0.22.0
+
+Nothing to do. `/sdd-intake` runs only when asked, and `backlog: issues` and the `issue:` field are
+opt-in. One change shows without opting in: `sdd-pr status` reads `Mergeable: no` while the branch
+adds a dependency on a path outside the repository or on a branch, naming the file and line; point it
+at a released version or tag before the close-out. The vendored gate keeps passing; run
+`/sdd-scaffold --upgrade` to have it check `issue:` values and to clear the session banner's version
+mismatch note.
+
 ## From 0.20.x to 0.21.0
 
 Nothing to do. The headless additions ([headless.md](../references/headless.md)) are opt-in, and
