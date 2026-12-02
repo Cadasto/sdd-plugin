@@ -131,6 +131,10 @@ whose path still exists, of every pull request merged after the front matter's `
 moves that watermark to the last merge read; the first harvest takes `--since`. With `forge: none` it carries nothing, the close-out having carried the lines, and only names the lines to re-check. `flip --carry` adds a deferred finding, and the close-out's
 lines when the maintainer carries them in the pull request; its comment then shows them
 carried, and `harvest` leaves them out. Both add each line once, under `## Unsorted`, defects first.
+With `backlog: issues` in the descriptor and a GitHub forge, both file each line as an issue labelled
+`sdd:backlog` instead (its text, location, origin, and a marker over its path and sentence), skip one an
+open or closed issue's marker already holds, and leave the file only its watermark; any other forge
+refuses. The consolidation below reads the file alone.
 
 The backlog is short, or it is noise. A defect reaches it only when it was not fixed in the branch that
 found it (§ Scope): the close-out carries the open `outside` defects without asking. A lead reaches it
@@ -173,12 +177,16 @@ Headless runs: [headless.md](headless.md).
   with a `#key`;
   on a forge, the threads the file does not know and the checks;
   then `Mergeable: yes` or `Mergeable: no — <reasons>` (no pull request, a closed one or an unreachable
-  forge is a reason), and `Next: <command>`: `post` while a line is not on the pull request, `/sdd-triage` while one blocks,
+  forge is a reason, and so is each dependency line the range adds from the merge base that will not
+  resolve once merged, by file and line: a path out of the repository in `go.mod`, `package.json`,
+  `composer.json`, `Cargo.toml`, `pyproject.toml` or `requirements*.txt`, or a branch in a `package.json`
+  git spec or a `composer.json` `dev-` constraint), and `Next: <command>`: `post` while a line is not on the pull request, `/sdd-triage` while one blocks,
   `/sdd-review` after a code change or a written MUST once the maintainer has reviewed, until the pass budget is spent (§ Passes), and `/sdd-close` on a draft with nothing else open. A merged pull
   request at HEAD prints `Mergeable: merged`, what is left to carry, the lines that wait for
   `/sdd-triage --backlog` while its watermark is older than the merge, and `/sdd-close`.
-- `board [--json]` — one row per findings file: branch, passes, open counts, worktree; no forge call, no write.
-- `start --agent <name> [--pr N] [--since-last] [--lane full|maintenance] [--base <ref>]` — a review pass's
+- `board [--json]` — one row per findings file: branch, passes, open counts, worktree, and with `--json` its
+  open lines as `status --json` lists them (`findings`); no forge call, no write.
+- `start --agent <name> [--pr N] [--since-last] [--lane full|maintenance] [--base <ref>] [--related <text>]…` — a review pass's
   preparation in one call: the pull request's threads pulled (its head in the checkout it runs in), the
   pass noted, the lane (the flag, the PR body's `Lane:` line, else `decide` with the normative-line
   count), and under `.sdd/review/<head>/` each reviewer's hunks, the drift gate's new lines, the settled
@@ -186,7 +194,8 @@ Headless runs: [headless.md](headless.md).
   same subject and polarity, pairs with the line it replaced); then the dispatch plan, which on the
   formal profile holds the document reviewer only when the range changed a normative line, a requirement
   or an ADR. It never runs the gate: the brief names
-  `.sdd/gate-<head>.log` when it exists.
+  `.sdd/gate-<head>.log` when it exists. `--related` names a sibling change in another repository, quoted
+  into the brief as data ([headless.md](headless.md#issues-and-change-sets)).
 - `scope [--json] [--since-last [--agent <name>]] [--base <ref>] [--diff <kind|reviewer>] [--start <agent>]` — the range a
   pass reads (§ Scope), its paths by kind and the reviewers' paths; `range: empty` when nothing is in it; `normative lines changed: n`, a hint for the lane;
   `--start <agent>` notes a pass and names the passes running beside it (noted under an hour ago); passes run side by side, and `record` clears its own agent's note. `--base` is written to the file; `--diff` prints the range's hunks for one kind or

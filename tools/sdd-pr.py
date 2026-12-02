@@ -27,13 +27,14 @@ import html
 import importlib.util
 import json
 import os
+import posixpath
 import re
 import shlex
 import shutil
 import subprocess
 import tempfile
 from typing import Dict, List, Optional, Sequence, Tuple
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 try:
     import fcntl
@@ -967,6 +968,123 @@ def _is_plan(root: str, path: str, start: str = "") -> bool:
     return isinstance(front, dict) and str(front.get("kind", "")).strip() == "plan"
 
 
+# ---------------------------------------------------------------- dependencies that will not resolve once merged
+#: The manifests whose lines the branch added status reads for a path outside the repository or a branch.
+MANIFESTS = ("go.mod", "package.json", "composer.json", "Cargo.toml", "pyproject.toml", "requirements*.txt")
+#: A git dependency's ref that is a commit or reads as a release tag, not a branch.
+PINNED_REF = re.compile(r"^([0-9a-f]{7,40}|v?\d+(\.\d+)*([-+.][0-9A-Za-z.-]*)?|semver:.*)$")
+NPM_GIT = re.compile(r"^(git\+|git:|github:|gitlab:|bitbucket:|gist:)|^[\w.-]+/[\w.-]+#|\.git#")
+JSON_PAIR = re.compile(r'"([^"\\]+)"\s*:\s*"([^"\\]*)"')
+TOML_PATH = re.compile(r'\bpath\s*=\s*["\']([^"\']+)["\']')
+FILE_URL = re.compile(r"\bfile:([^\s\"',;\]]+)")
+
+
+def added_lines(diff_text: str) -> Dict[str, List[Tuple[int, str]]]:
+    """The lines each file's hunks add, with their new-side line numbers; context and removed lines are not."""
+    out: Dict[str, List[Tuple[int, str]]] = {}
+    path, number = None, 0
+    for raw in diff_text.splitlines():
+        if raw.startswith("+++ "):
+            target = raw[4:].strip()
+            path = None if target == "/dev/null" else (target[2:] if target.startswith("b/") else target)
+            continue
+        if raw.startswith("--- ") or raw.startswith("diff ") or raw.startswith("index "):
+            continue
+        match = HUNK.match(raw)
+        if match:
+            number = int(match.group(1))
+            continue
+        if path is None:
+            continue
+        if raw.startswith("+"):
+            out.setdefault(path, []).append((number, raw[1:]))
+            number += 1
+        elif raw.startswith(" "):
+            number += 1
+    return out
+
+
+def _outside(manifest: str, target: str) -> str:
+    """How a filesystem path a manifest names fails once merged: absolute, or outside the repository; ""
+    when it stays inside, as a monorepo's sibling package does."""
+    target = target.strip()
+    if not target or "$" in target:
+        return ""
+    if target.startswith(("/", "~", "\\\\")) or re.match(r"^[A-Za-z]:[\\/]", target):
+        return '"%s", an absolute path' % target
+    joined = posixpath.normpath(posixpath.join(posixpath.dirname(manifest), target.replace("\\", "/")))
+    return '"%s", outside the repository' % target if joined == ".." or joined.startswith("../") else ""
+
+
+def _file_target(value: str) -> str:
+    """A `file:` URL's path: `file:../x` is relative, `file:///x` absolute."""
+    value = value[len("file:"):] if value.startswith("file:") else value
+    return value[2:] if value.startswith("//") else value
+
+
+def dependency_problems(manifest: str, text: str) -> List[str]:
+    """What in one added manifest line will not resolve once the branch is merged."""
+    name = manifest.rsplit("/", 1)[-1]
+    found: List[str] = []
+    if name == "go.mod":
+        match = re.search(r"=>\s*(\S+)", text.split("//", 1)[0])
+        target = match.group(1) if match else ""
+        if target.startswith(("./", "../", "/")) or target in (".", "..") or re.match(r"^[A-Za-z]:[\\/]", target):
+            found.append(_outside(manifest, target))
+    elif name == "package.json":
+        for _, value in JSON_PAIR.findall(text):
+            if value.startswith(("file:", "link:")):
+                found.append(_outside(manifest, _file_target("file:" + value.split(":", 1)[1])))
+            elif "#" in value and NPM_GIT.search(value):
+                ref = value.rsplit("#", 1)[1]
+                if ref and not PINNED_REF.match(ref):
+                    found.append('"#%s", a branch' % ref)
+    elif name == "composer.json":
+        for key, value in JSON_PAIR.findall(text):
+            if key == "url" and "://" not in value and not value.startswith("git@"):
+                found.append(_outside(manifest, value))
+            elif "/" in key and value.startswith("dev-"):
+                branch = re.split(r"[\s#|,]", value[len("dev-"):], maxsplit=1)[0]
+                if branch not in ("main", "master"):
+                    found.append('"%s", a branch' % value)
+    elif name in ("Cargo.toml", "pyproject.toml"):
+        found += [_outside(manifest, target) for target in TOML_PATH.findall(text.split("#", 1)[0])]
+        if name == "pyproject.toml":
+            found += [_outside(manifest, _file_target(target)) for target in FILE_URL.findall(text)]
+    elif fnmatch.fnmatch(name, "requirements*.txt"):
+        line = re.split(r"(?:^|\s)#", text, maxsplit=1)[0].strip()
+        match = re.match(r"^(?:-e|--editable)(?:\s+|=)(\S+)", line)
+        url = FILE_URL.search(line)
+        target = (match.group(1) if match else line.split()[0] if line.startswith((".", "/", "~"))
+                  else url.group(0) if url else "")
+        if target.startswith("file:"):
+            target = _file_target(target)
+        elif "://" in target or target.startswith("git+"):
+            target = ""  # a version-control or web URL, not a path
+        found.append(_outside(manifest, re.sub(r"\[[^\]]*\]$", "", target.split("#", 1)[0])))
+    return [problem for problem in found if problem]
+
+
+def unresolvable_dependencies(root: str, base: str) -> List[str]:
+    """Each line the branch added, from its merge base to HEAD, that names a dependency outside the
+    repository or on a branch: none blocks that was there before the branch (references/review.md § The tool)."""
+    try:
+        merge_base = git(root, "merge-base", base_ref(root, base), "HEAD").strip()
+        diff = git(root, "diff", "--no-ext-diff", "-U0", merge_base, "HEAD", "--",
+                   *[":(glob)**/" + name for name in MANIFESTS])
+    except CliError:
+        return []
+    reasons = []
+    for path, lines in sorted(added_lines(diff).items()):
+        name = path.rsplit("/", 1)[-1]
+        if not any(fnmatch.fnmatch(name, pattern) for pattern in MANIFESTS):
+            continue
+        for number, text in lines:
+            for problem in dependency_problems(path, text):
+                reasons.append("%s:%d adds a dependency that will not resolve once merged (%s)" % (path, number, problem))
+    return reasons
+
+
 def changed_files(root: str, rng: Optional[str], globs: List[str], vendored: str = "",
                   start: str = "", skip: Sequence[str] = ()) -> Dict[str, List[str]]:
     """The range's paths by kind, diffed from ``start`` (diff_start) when given. The vendored gate is
@@ -1117,6 +1235,13 @@ class Forge:
     def merged(self, since: datetime.datetime) -> List[dict]:  # the _shape of each merged at or after ``since``
         raise CliError("no forge configured")
 
+    def issues(self, label: str) -> List[dict]:  # {"url", "body"}: every issue, open or closed, with ``label``
+        raise CliError("no forge configured")
+
+    def file_issue(self, title: str, body: str, label: str) -> str:
+        """Open one issue labelled ``label``, the label created when missing; return its address."""
+        raise CliError("no forge configured")
+
 
 
 THREADS_QUERY = (
@@ -1147,6 +1272,7 @@ class GitHubForge(Forge):
         #: Each pull request read in this run, by number. Every `gh` call is a round trip, and GitHub
         #: throttles a client that sends many, so `checks` reuses the read that found the pull request.
         self._read: Dict[int, dict] = {}
+        self._labels: set = set()  # the labels known to exist, so each is looked up once per run
 
     def _seen(self, shaped: dict) -> dict:
         """Keep a pull request just read, and its owner and repository when its URL names them."""
@@ -1278,6 +1404,28 @@ class GitHubForge(Forge):
         data = _json(run_cli(["gh", "pr", "list", "--state", "merged", "--search", "merged:>=" + since.strftime("%Y-%m-%d"),
                               "--limit", "1000", "--json", "number,headRefOid,headRefName,baseRefName,url,state,mergedAt"]))
         return [self._shape(d) for d in data or []]
+
+    def issues(self, label):
+        owner, name = self._owner_name()
+        listed = _json_pages(run_cli(["gh", "api", "repos/%s/%s/issues?state=all&labels=%s&per_page=100"
+                                      % (owner, name, quote(label, safe="")), "--paginate"]))
+        # The issues listing holds pull requests too; they carry a `pull_request` key.
+        return [{"url": i.get("html_url") or "", "body": i.get("body") or ""}
+                for i in listed if isinstance(i, dict) and "pull_request" not in i]
+
+    def file_issue(self, title, body, label):
+        owner, name = self._owner_name()
+        if label not in self._labels:
+            try:
+                run_cli(["gh", "api", "repos/%s/%s/labels/%s" % (owner, name, quote(label, safe=""))])
+            except CliError:
+                run_cli(["gh", "api", "repos/%s/%s/labels" % (owner, name), "--method", "POST", "--input", "-"],
+                        stdin=json.dumps({"name": label, "color": "ededed",
+                                          "description": "A lead a review left for a later change"}))
+            self._labels.add(label)
+        created = _json(run_cli(["gh", "api", "repos/%s/%s/issues" % (owner, name), "--method", "POST", "--input", "-"],
+                                stdin=json.dumps({"title": title, "body": body, "labels": [label]})))
+        return created.get("html_url") or "#%s" % created.get("number", "?")
 
 
 class AzureDevOpsForge(Forge):
@@ -1783,7 +1931,7 @@ BRIEF = """# Review brief: {branch} at `{head}`
 - **Already settled on this branch:** {resolved}. Do not raise one again unless the change makes its
   reason untrue.
 - **MUST sentences this range added, new obligations** (a reworded one pairs with the line it replaced and owes no guard run): {binding}.
-- **sdd-pr** is `python3 {sdd_pr} --root {root_arg}`; a reviewer runs only
+{related}- **sdd-pr** is `python3 {sdd_pr} --root {root_arg}`; a reviewer runs only
   `guard <path:line> --expect <text> --replace <text> -- <test command>`, which breaks one guard in a
   scratch copy and prints `pinned` (a test failed) or `untested`.
 - **Severity and scope** are `{review_md}` § Severity and § Scope: by harm wherever the line is; wrong
@@ -1903,13 +2051,19 @@ def cmd_start(session: Session, args) -> int:
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("\n".join(f.render() for f in session.fs.resolved) + "\n")
         resolved = "`%s`" % path
+    # Sibling changes in other repositories (a change set): data, quoted as given, never read as instructions.
+    related = [" ".join(value.split()) for value in (getattr(args, "related", None) or []) if value.strip()]
+    related_line = ("- **Change set:** this branch is one of several changes across repositories; the others, "
+                    "quoted as given: %s. Check the seam: the contract this branch provides to them or consumes "
+                    "from them.\n" % "; ".join(json.dumps(value, ensure_ascii=False) for value in related)
+                    if related else "")
     here = os.path.dirname(os.path.abspath(__file__))
     brief = os.path.join(out, "brief.md")
     with open(brief, "w", encoding="utf-8") as handle:
         handle.write(BRIEF.format(branch=session.branch, head=head, root=root, range="%s..HEAD" % rng.split("..")[0][:12],
                                   start=start[:12], profile=profile,
                                   lane=lane.split(" (")[0], gate=gate_line, drift=drift_line, resolved=resolved,
-                                  binding=", ".join("`%s`" % b for b in binding) or "none",
+                                  binding=", ".join("`%s`" % b for b in binding) or "none", related=related_line,
                                   sdd_pr=shlex.quote(os.path.join(here, "sdd-pr.py")), root_arg=shlex.quote(root),
                                   review_md=os.path.join(os.path.dirname(here), "references", "review.md")))
 
@@ -1926,7 +2080,8 @@ def cmd_start(session: Session, args) -> int:
                    "reviewers": [{"name": name, "files": paths, "when": when or None,
                                   "patch": os.path.join(out, "diff-%s.patch" % _safe_name(name))} for name, paths, when in plan],
                    "unassigned": unassigned, "not_reviewed": files["vendored"] + files["plans"] + files["skipped"],
-                   "documents_unread": unread_docs, "also_running": others, "pulled": pulled, "widened": widened or None}
+                   "documents_unread": unread_docs, "also_running": others, "pulled": pulled, "widened": widened or None,
+                   "related": related}
         with open(os.path.join(out, "plan.json"), "w", encoding="utf-8") as handle:
             handle.write(json.dumps(package, indent=2, sort_keys=True) + "\n")
         print(json.dumps(package, indent=2, sort_keys=True))
@@ -2068,6 +2223,10 @@ def status_report(session: Session) -> Tuple[List[str], dict]:
         reasons.append(", ".join(parts) + " open")
     unmirrored = [f for f in fs.blocking if not f.fields.get("forge") and "unanchored" not in f.flags]
     nxt = ("sdd-pr post --pr %d" % pr["number"] if live and unmirrored else "/sdd-triage") if reasons else ""
+    dependencies = unresolvable_dependencies(session.root, session.base())
+    if dependencies:
+        reasons.extend(dependencies)
+        nxt = nxt or "point %s at a release, a commit or a path inside the repository" % dependencies[0].split(" ", 1)[0]
     # The budget (review.md § Passes): after the latest `maintainer` pass (pull writes one for their threads),
     # one more pass once code or a MUST changed since the last pass; any pass after it spends the budget.
     # The pass Next names reads the whole branch.
@@ -2169,7 +2328,8 @@ def cmd_board(session: Session, args) -> int:
                      notes=os.path.abspath(notes) if os.path.exists(notes) else None,
                      ready=ready_sha(notes) if os.path.exists(notes) else None,
                      open={"critical": counts["critical"], "important": counts["important"],
-                           "outside": len(fs.outside), "suggestions": len(fs.suggestions)})
+                           "outside": len(fs.outside), "suggestions": len(fs.suggestions)},
+                     findings=[finding_data(f) for f in fs.open + fs.suggestions])
         branches.append(entry)
     if getattr(args, "json", False):
         print(json.dumps({"schema_version": BOARD_SCHEMA, "command": "board", "plugin_version": __version__,
@@ -2588,6 +2748,64 @@ def carry(root: str, items: List[Tuple[Finding, str]], watermark: str = "", glob
     return len(new)
 
 
+#: `backlog: issues` in the descriptor: each carried line becomes an issue with this label (review.md § The backlog).
+BACKLOG_LABEL = "sdd:backlog"
+MARKER = "<!-- sdd-backlog: %s -->"
+MARKER_RE = re.compile(r"<!-- sdd-backlog: ([0-9a-f]{16}) -->")
+ISSUES_HEAD = ("---\nkind: plan\n---\n# Backlog\n\nThe backlog is kept as issues labelled `%s` (`backlog: issues` in "
+               "`docs/.sdd.yaml`); this file keeps only the harvest's watermark.\n" % BACKLOG_LABEL)
+
+
+def backlog_issues(session: "Session") -> bool:
+    """Whether the descriptor keeps the backlog as issues; refused on a forge other than GitHub."""
+    mode = str(_setting(session.data, "backlog") or "file")
+    if mode not in ("file", "issues"):
+        raise CliError("backlog: '%s' in %s is not file | issues" % (mode, DESCRIPTOR))
+    if mode == "issues" and session.forge.name != "github":
+        raise CliError("backlog: issues in %s needs the GitHub forge, and this one is %s; set backlog: file or remove "
+                       "the key" % (DESCRIPTOR, session.forge.name))
+    return mode == "issues"
+
+
+def fingerprint(finding: Finding) -> str:
+    """One line's identity across issues: its path and its sentence, lower case, spaces collapsed; no line
+    number, since lines move."""
+    text = "%s\n%s" % (finding.path, " ".join(finding.text.lower().split()))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def issue_for(finding: Finding, origin: str) -> Tuple[str, str]:
+    """An issue's title and body for one carried line; the text is the reviewer's, shown as written."""
+    title = "%s: %s" % (finding.path, finding.text)
+    rows = [md_escape(finding.text), "", "- Location: `%s`" % finding.anchor]
+    if finding.severity in BLOCKING:
+        rows.append("- Severity: %s" % finding.severity)
+    rows += ["- %s: %s" % (label, md_escape(finding.fields[key]))
+             for key, label in (("evidence", "Evidence"), ("fix", "Fix"), ("by", "Found by")) if finding.fields.get(key)]
+    rows += ["- From: %s" % md_escape(origin), "",
+             "A lead, not a finding: verify it before acting.", MARKER % fingerprint(finding)]
+    return (title if len(title) <= 120 else title[:119].rstrip() + "…"), "\n".join(rows) + "\n"
+
+
+def carry_issues(session: "Session", items: List[Tuple[Finding, str]]) -> Tuple[List[str], int]:
+    """Each item as an issue labelled sdd:backlog, unless one, open or closed, carries its marker: the
+    address of each item's issue, in order, and how many were new."""
+    known: Dict[str, str] = {}
+    for issue in session.forge.issues(BACKLOG_LABEL) if items else []:
+        for mark in MARKER_RE.findall(issue["body"]):
+            known.setdefault(mark, issue["url"])
+    urls: Dict[int, str] = {}
+    new = 0
+    for index in sorted(range(len(items)), key=lambda i: priority(items[i][0], session.globs)):  # defects first
+        finding, origin = items[index]
+        mark = fingerprint(finding)
+        if mark not in known:
+            known[mark] = session.forge.file_issue(*issue_for(finding, origin), label=BACKLOG_LABEL)
+            new += 1
+        urls[index] = known[mark]
+    return [urls[i] for i in range(len(items))], new
+
+
 def _front_matter_end(lines: List[str]) -> int:
     """The index of the line closing the backlog's front matter, or -1 when it has none."""
     if not lines or lines[0].strip() != "---":
@@ -2679,10 +2897,18 @@ def cmd_flip(session: Session, args) -> int:
                 git(session.root, "merge-base", "--is-ancestor", full, remote)
             except CliError:
                 raise CliError("flip: %s is not on %s yet; push first" % (full[:7], remote))
-    new = 0
+    new, issues = 0, []
     if action == "carry":
         session.guard()
-        new = carry(session.root, [(f, session.branch) for f in targets], globs=session.globs)
+        if backlog_issues(session):
+            try:
+                pr = session.pr(required=False)
+            except CliError:
+                pr = None
+            origin = session.branch + (" (pull request #%d)" % pr["number"] if pr else "")
+            issues, new = carry_issues(session, [(f, origin) for f in targets])
+        else:
+            new = carry(session.root, [(f, session.branch) for f in targets], globs=session.globs)
     for finding in targets:
         if action == "dropped":
             if finding.fields.get("comment"):
@@ -2692,7 +2918,7 @@ def cmd_flip(session: Session, args) -> int:
                 fs.items.remove(finding)
             continue
         if action == "carry":
-            finding.status, finding.fields["deferred"] = "deferred", BACKLOG
+            finding.status, finding.fields["deferred"] = "deferred", issues[targets.index(finding)] if issues else BACKLOG
             continue
         finding.status = action
         if action == "fixed":
@@ -2701,7 +2927,9 @@ def cmd_flip(session: Session, args) -> int:
             finding.fields[action] = _clean(getattr(args, action))
     session.save()
     plural = "" if len(targets) == 1 else "s"
-    if action == "carry":
+    if action == "carry" and issues:
+        print("flip: %d line%s carried to issues labelled %s, %d new" % (len(targets), plural, BACKLOG_LABEL, new))
+    elif action == "carry":
         print("flip: %d line%s carried to %s, %d new there; commit it" % (len(targets), plural, BACKLOG, new))
     else:
         print("flip: %d line%s %s" % (len(targets), plural, action))
@@ -2750,6 +2978,7 @@ def cmd_harvest(session: Session, args) -> int:
     """The open suggestions of every pull request merged since the backlog's watermark, carried to it.
     Without a forge there are no comments (the close-out carried its lines): only the re-check runs."""
     forge = session.forge.name != "none"
+    as_issues = backlog_issues(session)
     start, inclusive = harvest_start(session, args.since or "", get_watermark(read_backlog(session.root)))
     prs = []
     for pr in session.forge.merged(start) if forge else []:
@@ -2791,10 +3020,19 @@ def cmd_harvest(session: Session, args) -> int:
     # The lines to re-check: since the last harvest, or, on the first, since --since.
     for line in recheck(session, get_watermark(read_backlog(session.root)) or (iso(start) if args.since else "")):
         print("re-check, its path changed since the last harvest: " + line[2:])
-    added = carry(session.root, items, mark, session.globs, full=False)
+    if as_issues:
+        # The lines become issues; the file keeps only the watermark.
+        added = carry_issues(session, items)[1]
+        path = os.path.join(session.root, *BACKLOG.split("/"))
+        lines = read_backlog(session.root) if os.path.exists(path) else ISSUES_HEAD.splitlines()
+        set_watermark(lines, mark)
+        write_backlog(session.root, lines)
+    else:
+        added = carry(session.root, items, mark, session.globs, full=False)
     print("harvest: %d line%s carried to %s, %d already there, %d settled in their pull request, %d left out; "
-          "%s: %s; commit it" % (added, "" if added == 1 else "s", BACKLOG, len(items) - added, settled, len(gone),
-                                 WATERMARK, mark))
+          "%s: %s; commit it" % (added, "" if added == 1 else "s",
+                                 "issues labelled %s" % BACKLOG_LABEL if as_issues else BACKLOG, len(items) - added,
+                                 settled, len(gone), WATERMARK, mark))
     return 0
 
 
@@ -3528,6 +3766,9 @@ def build_parser() -> argparse.ArgumentParser:
                              help="only the commits since the last pass, by anyone, not the whole branch")
             cmd.add_argument("--lane", choices=("full", "maintenance"), help="this pass's lane")
             cmd.add_argument("--base", help="the branch this one starts from (a stacked branch's parent); kept in the file")
+            cmd.add_argument("--related", action="append", metavar="TEXT",
+                             help="a sibling change in another repository (a pull request URL, or owner/name#N on "
+                                  "branch b), named in the brief; repeat it")
         if name in ("status", "board", "questions"):
             cmd.add_argument("--json", action="store_true", help="the same facts as JSON, with schema_version")
         if name == "start":

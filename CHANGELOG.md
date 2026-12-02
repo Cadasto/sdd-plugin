@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Skills: `sdd-intake`, run only on request, takes one idea or issue through research to a design note and draft documents on its branch, and stops at the spec gate.
+- Tools: `sdd-pr board --json` gives each branch's open lines and suggestions as `findings`, as `status --json` does, still without a forge call.
+- Tools: `sdd-pr start --related <text>` names each sibling change of a change set in the brief, quoted as data, and as `related` in `start --json`.
+- Tools: `sdd-check`'s `doc-kinds` family checks an optional `issue:` frontmatter value: `"#N"`, `"owner/name#N"` or an `https://` URL.
+- References: `traceability-schema.md` § 5 defines a requirement's optional `issue:` field; `headless.md` § Issues and change sets states the branch convention and `--related`.
+- Templates: `requirement.md` shows the optional `issue:` field, commented out.
+- Tools: `sdd-pr status` gives `Mergeable: no` while the branch adds a dependency that will not resolve once merged: a path outside the repository, or a branch, named by file and line.
+- Tools: with `backlog: issues` and a GitHub forge, `sdd-pr flip --carry` and `harvest` file each line as an issue labelled `sdd:backlog`, skipping one whose marker an issue already holds.
+- Templates: `sdd.yaml` shows the optional `backlog: issues` key, commented out.
+- Docs: `testing.md` adds a triggering check for `/sdd-intake`.
+
+### Changed
+- Skills: `spec-driven-development` routes "research this idea" to `sdd-intake`; `rules/sdd-context.mdc` and the session-start hook list it.
+- Skills: `sdd-close` step 3 carries the leftover defects to the backlog, a file or issues, committing `docs/backlog.md` only when it changed.
+- Scripts: the word limit for `references/review.md` rises from 3110 to 3250.
+- Scripts: `skills/sdd-intake/SKILL.md` gets a word limit of 705; the limit for `skills/spec-driven-development/SKILL.md` rises from 680 to 692.
+
 ## [0.21.0] - 2026-11-30
 
 Headless orchestration. A program that runs the skills without a person at the keyboard can now ask the maintainer through `sdd-pr ask`, read the delivery's ready line, and get the review package, findings, re-review rule and reviewer roster as JSON; `references/headless.md` lists what it can rely on. Everything is opt-in, so an interactive session behaves as before. Only the version line of `sdd-check` changed; re-vendoring it is optional. Moving a repository from 0.20.x is described in `docs/upgrading.md`.

@@ -30,6 +30,7 @@ sdd:
   traceability: docs/specifications/traceability.yaml
 
   forge: auto                       # auto | github | azure-devops | none — how sdd-pr reaches the pull request
+  backlog: file                     # file | issues — where sdd-pr carries leftovers: docs/backlog.md, or GitHub issues
 
   # The single build entry point. Every check is a target so CI and humans run the same thing.
   build_entrypoint: make            # make | task | just | npm
@@ -116,6 +117,7 @@ sdd:
 | `ground_truth` | The named "look it up, don't guess" source for domain facts. One source, or an ordered list consulted first to last; a local checkout is a cache, not the basis of a claim. |
 | `check.*` | The shared gate's configuration. See **The check block** below. |
 | `forge` | `auto` (default: read from the remote URL), `github`, `azure-devops` or `none` — how `sdd-pr` reaches the pull request ([review.md](review.md) § The tool). |
+| `backlog` | `file` (default): `sdd-pr` carries leftovers to `docs/backlog.md`; `issues`: to issues labelled `sdd:backlog`, GitHub forge only ([review.md](review.md) § The backlog). |
 | `hooks.stop_nudge` | Whether the plugin's session-stop nudge is enabled in this repository. `true` by default. |
 
 ### Profiles
@@ -239,3 +241,12 @@ The block names are `requirements-index`, `specifications-index` and `adr-index`
 Text between the markers is written by `sdd-check generate` and verified by the `generated` family; a
 hand edit fails the gate. The two frontmatter lines `status:` and `implementation:` in a requirement
 detail file are also written by `generate` from the map.
+
+## 5. The `issue:` field
+
+A requirement may name the issue it came from in its frontmatter: `issue: "#12"`,
+`issue: "owner/name#12"` for another repository, or an `https://` URL. Quote a `#` value, since YAML reads
+an unquoted `#` as a comment. The field is optional and never generated; the gate checks its form in any
+document that carries it (the `doc-kinds` family, [sdd-check.md](sdd-check.md)). A program that drafts
+documents from an issue joins them to it by this field
+([headless.md § Issues and change sets](headless.md#issues-and-change-sets)).
