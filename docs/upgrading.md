@@ -2,6 +2,12 @@
 
 This page is for maintainers of a repository scaffolded by an earlier version of the plugin. It lists, per release, what changed for an existing repository and the steps to bring it up to date, by `/sdd-scaffold --upgrade` or by hand. A repository that has never been scaffolded starts from the [quick start](quick-start.md) instead.
 
+## From 0.22.0 to 0.22.1
+
+Nothing to do. `sdd-pr board` now also lists a branch that has delivery notes and no findings file
+yet. The vendored gate keeps passing; run `/sdd-scaffold --upgrade` to clear the session banner's
+version mismatch note.
+
 ## From 0.21.x to 0.22.0
 
 Nothing to do. `/sdd-intake` runs only when asked, and `backlog: issues` and the `issue:` field are

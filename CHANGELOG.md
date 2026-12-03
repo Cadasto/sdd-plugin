@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-03
+
+The board lists a delivery stopped at its gate before its first review pass. Only `sdd-pr` changed; the vendored gate carries the new version line only, so re-vendoring it is optional.
+
 ### Fixed
 - Tools: `sdd-pr board` also lists a branch that has delivery notes and no findings file yet, so a delivery stopped at its gate shows its `ready` commit before the first pass.
 

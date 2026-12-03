@@ -41,7 +41,7 @@ try:
 except ImportError:  # Windows: no advisory lock; writers there take turns by hand
     fcntl = None
 
-__version__ = "0.22.0"
+__version__ = "0.22.1"
 
 SEVERITIES = ("critical", "important", "suggestion")
 BLOCKING = ("critical", "important")
