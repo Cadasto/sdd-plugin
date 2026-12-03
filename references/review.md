@@ -184,8 +184,8 @@ Headless runs: [headless.md](headless.md).
   `/sdd-review` after a code change or a written MUST once the maintainer has reviewed, until the pass budget is spent (§ Passes), and `/sdd-close` on a draft with nothing else open. A merged pull
   request at HEAD prints `Mergeable: merged`, what is left to carry, the lines that wait for
   `/sdd-triage --backlog` while its watermark is older than the merge, and `/sdd-close`.
-- `board [--json]` — one row per findings file: branch, passes, open counts, worktree, and with `--json` its
-  open lines as `status --json` lists them (`findings`); no forge call, no write.
+- `board [--json]` — one row per branch with findings or delivery notes: branch, passes, open counts,
+  worktree, `ready`, and with `--json` its open lines (`findings`); no forge call, no write.
 - `start --agent <name> [--pr N] [--since-last] [--lane full|maintenance] [--base <ref>] [--related <text>]…` — a review pass's
   preparation in one call: the pull request's threads pulled (its head in the checkout it runs in), the
   pass noted, the lane (the flag, the PR body's `Lane:` line, else `decide` with the normative-line

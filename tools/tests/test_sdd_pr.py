@@ -4069,6 +4069,32 @@ class TestBoard(RepoCase):
         self.assertEqual(["broken", "feat/x"], [b["branch"] for b in data["branches"]])
         self.assertIn("error", data["branches"][0])
 
+    def test_board_lists_a_delivered_branch_with_no_findings_file_yet(self):
+        self.descriptor(forge="none")
+        self.findings(FILE_OPEN_IMPORTANT)
+        deliver = self.root / ".git" / "sdd" / "deliver"
+        deliver.mkdir(parents=True)
+        (deliver / "feat--x.md").write_text("# notes\n", encoding="utf-8")  # beside its findings file: one row
+        (deliver / "fix--ready.md").write_text("- Gate: green\nReady for review: %s\n" % HEAD, encoding="utf-8")
+        (deliver / "fix--going.md").write_text("# notes\n", encoding="utf-8")
+        (deliver / "fix--gone.md").write_text("Ready for review: %s\n" % HEAD, encoding="utf-8")
+        branches = (git("for-each-ref"), "main\nfeat/x\nfix/ready\nfix/going\n")
+        fake = self.use([branches] + self.routes())
+        code, out, err = self.run_main("board", "--json")
+        self.assertEqual(0, code, err)
+        rows = json.loads(out)["branches"]
+        self.assertEqual(["feat/x", "fix/going", "fix/ready"], [b["branch"] for b in rows])
+        going, ready = rows[1], rows[2]
+        self.assertEqual((None, None, None, [], [], {"critical": 0, "important": 0, "outside": 0, "suggestions": 0}),
+                         (ready["findings_file"], ready["last_reviewed"], ready["base"], ready["passes"], ready["findings"], ready["open"]))
+        self.assertEqual((HEAD, str((deliver / "fix--ready.md").resolve())), (ready["ready"], str(Path(ready["notes"]).resolve())))
+        self.assertIsNone(going["ready"])
+        code, out, err = self.run_main("board")
+        self.assertIn("fix/ready · not reviewed yet · ready at %s" % HEAD[:7], out)
+        self.assertIn("fix/going · not reviewed yet · delivering", out)
+        self.assertNotIn("gone", out)
+        self.assertFalse([a for a, _ in fake.calls if a[0] in ("gh", "az")])
+
     def test_board_runs_on_a_detached_head_and_with_no_files(self):
         self.descriptor(forge="none")
         self.use(self.routes(branch="HEAD"))
