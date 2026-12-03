@@ -725,6 +725,14 @@ def checked_out(root: str) -> str:
     return "" if branch == "HEAD" else branch
 
 
+def local_branches(root: str) -> List[str]:
+    """The clone's local branch names; none when git cannot list them."""
+    try:
+        return git(root, "for-each-ref", "--format=%(refname:short)", "refs/heads").split()
+    except CliError:
+        return []
+
+
 def worktree_of(root: str, branch: str) -> str:
     """The path of the worktree that has ``branch`` checked out, or ""."""
     try:
@@ -2304,8 +2312,8 @@ def status_report(session: Session) -> Tuple[List[str], dict]:
 
 
 def cmd_board(session: Session, args) -> int:
-    """Every branch of the clone that has a findings file, read from the files alone: no forge call, no
-    write, so a program can run it often (references/review.md § The tool)."""
+    """Every branch of the clone that has a findings file or delivery notes, read from the files alone: no
+    forge call, no write, so a program can run it often (references/review.md § The tool)."""
     store = store_dir(session.root)
     deliver = os.path.join(os.path.dirname(store), "deliver")
     names = sorted(n for n in os.listdir(store) if n.endswith(".md")) if os.path.isdir(store) else []
@@ -2331,6 +2339,19 @@ def cmd_board(session: Session, args) -> int:
                            "outside": len(fs.outside), "suggestions": len(fs.suggestions)},
                      findings=[finding_data(f) for f in fs.open + fs.suggestions])
         branches.append(entry)
+    # A delivery stopped at its gate (`sdd-pr ready`) has notes and no findings file until its first pass.
+    unreviewed = sorted(n for n in os.listdir(deliver) if n.endswith(".md") and n not in names) if os.path.isdir(deliver) else []
+    by_slug = {slug(b) + ".md": b for b in local_branches(session.root)} if unreviewed else {}
+    for name in unreviewed:
+        branch = by_slug.get(name)
+        if not branch:
+            continue  # the branch is gone; sdd-pr clean removes its notes
+        notes = os.path.join(deliver, name)
+        branches.append({"findings_file": None, "branch": branch, "base": None, "last_reviewed": None, "passes": [],
+                         "worktree": worktree_of(session.root, branch) or None, "notes": os.path.abspath(notes),
+                         "ready": ready_sha(notes), "findings": [],
+                         "open": {"critical": 0, "important": 0, "outside": 0, "suggestions": 0}})
+    branches.sort(key=lambda b: b["branch"])
     if getattr(args, "json", False):
         print(json.dumps({"schema_version": BOARD_SCHEMA, "command": "board", "plugin_version": __version__,
                           "root": os.path.abspath(session.root), "stale": session.stale or None,
@@ -2339,10 +2360,14 @@ def cmd_board(session: Session, args) -> int:
     if session.stale:
         print(session.stale)
     if not branches:
-        print("no findings files in %s" % store)
+        print("no findings files or delivery notes in %s" % os.path.dirname(store))
     for entry in branches:
         if "error" in entry:
             print("%s · unreadable: %s" % (entry["branch"], entry["error"]))
+            continue
+        if entry["findings_file"] is None:
+            print("%s · not reviewed yet · %s%s" % (entry["branch"], "ready at " + entry["ready"][:7] if entry["ready"] else "delivering",
+                                                   " · worktree " + entry["worktree"] if entry["worktree"] else ""))
             continue
         o = entry["open"]
         print("%s · last reviewed %s · open: %d critical, %d important · outside the change: %d · suggestions: %d%s"
