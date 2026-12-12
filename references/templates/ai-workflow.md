@@ -41,8 +41,8 @@ knowledge base in which only the constitution binds).
   is done in-session and **said so in the PR body**.
 - **A brief is self-contained**: the task, what it cites, the clauses it must satisfy (quoted), the files
   it may touch, the verification command, en-route findings, and no subagents.
-- **Code index:** `<none | the tool that indexes this repository>`. When one is named, workers query it
-  first and fall back to `grep` for literals and prose; the brief repeats the name.
+- **Code index:** `<none | the command that says where a symbol is defined, used or called>`. Workers and
+  reviewers ask it first, `grep` for literals and prose; briefs carry it, `<worktree>` filled.
 - **Workers do not spawn workers.** Tasks run in sequence on the branch; a parallel wave (large tasks,
   disjoint files) shares it, each worker committing only its own files.
 - **Completion is accounted for.** A worker that dies is re-dispatched, or the gap is named. A task is not

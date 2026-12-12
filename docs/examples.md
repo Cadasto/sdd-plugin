@@ -213,7 +213,7 @@ sdd:
       "**/go.mod": go-coding:go-reviewer
 ```
 
-Workers load those skills from their brief; the reviewer sits in every review pass that changed code, and on the per-task gate only when `task_review` is `on` or `lane` (the default is `off`). If the repository has a code-index tool, name it in `docs/ai-workflow.md` § Orchestration: workers query it before grepping, and the orchestrator uses it to anchor reviewer briefs. The same shape holds for any language; the values are the repository's.
+Workers load those skills from their brief; the reviewer sits in every review pass that changed code, and on the per-task gate only when `task_review` is `on` or `lane` (the default is `off`). If the repository has a command that answers symbol questions (where a name is defined, used, implemented or called), write it in `docs/ai-workflow.md` § Orchestration as it is run, with `<worktree>` for the checkout: for Go with the go-coding plugin, `gosym -C <worktree> def|refs|impl|callers <Name>`. `sdd-pr brief` and `sdd-pr start` copy it into every worker brief and review brief with the worktree filled in, so workers and reviewers ask it before grepping and the orchestrator uses it to fill a brief's `Code map`. A line that names only a tool is carried as written. The same shape holds for any language; the values are the repository's.
 
 ## Upgrade a repository scaffolded by an earlier version
 

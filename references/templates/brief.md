@@ -14,7 +14,7 @@
 **Code map.** <what the orchestrator already read for this task: paths, line ranges, symbols — otherwise omit the line>
 **Verify.** `<command>`  <!-- the worker runs it, reads it, quotes the output, and on a pass commits only the Files it changed, `git add -- <them>` then `git commit -- <them>`, retrying on `index.lock`; a bug fix commits its failing reproduction first -->
 **Skills.** <agents.worker_skills, or none>
-**Code index.** <the tool named in docs/ai-workflow.md § Orchestration, or none>
+**Code index.** <the command named in docs/ai-workflow.md § Orchestration, or none>
 **Worktree.** <the orchestrator's; a parallel worker's own only under agents.worktree_per_worker, never the host's per-agent isolation>: every command runs there (`git -C <path>`, `--root <path>`); never touch another worktree.
 **Branch.** <the branch; a parallel worker's `<branch>--<task>` only under agents.worktree_per_worker, created and merged by the orchestrator>
 **Commit.** <the commit trailer AGENTS.md names, or none>

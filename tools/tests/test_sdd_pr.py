@@ -11,6 +11,7 @@ import io
 import json
 import re
 import os
+import shlex
 import tempfile
 import unittest
 from pathlib import Path
@@ -1700,7 +1701,7 @@ class TestBrief(RepoCase):
         # The line /sdd-scaffold writes: its name once filled, nothing while it is still the placeholder,
         # and nothing from a file that is not UTF-8.
         shipped = (TOOLS_DIR.parent / "references" / "templates" / "ai-workflow.md").read_text(encoding="utf-8")
-        placeholder = "`<none | the tool that indexes this repository>`"
+        placeholder = "`<none | the command that says where a symbol is defined, used or called>`"
         self.assertIn(placeholder, shipped)
         workflow = self.root / "docs" / "ai-workflow.md"
         workflow.parent.mkdir(exist_ok=True)
@@ -1710,6 +1711,47 @@ class TestBrief(RepoCase):
         self.assertEqual("`gopls`", sdd_pr.code_index(str(self.root)))
         workflow.write_bytes(b"## Orchestration\n\n- **Code index:** `caf\xe9`\n")
         self.assertEqual("", sdd_pr.code_index(str(self.root)))
+
+    COMMAND = ("## Orchestration (standing)\n\n"
+               "- **Code index:** `symq -C <worktree> def|refs|callers <Name>`. Workers and reviewers ask it\n"
+               "  first, `grep` for literals and prose; briefs carry it, `<worktree>` filled.\n")
+
+    def test_a_code_index_command_gets_the_worktree_filled_in(self):
+        # The line may name a command, not only a tool: the brief carries it ready to run in this
+        # worktree, and the name the worker fills per question stays as written.
+        self.descriptor(forge="none")
+        (self.root / "docs" / "ai-workflow.md").write_text(self.COMMAND, encoding="utf-8")
+        self.use(git_routes())
+        code, out, err = self.run_main("brief")
+        self.assertEqual(0, code, err)
+        here = os.path.abspath(str(self.root))
+        self.assertIn("\n**Code index.** `symq -C %s def|refs|callers <Name>`\n" % shlex.quote(here), out)
+        # Read without a checkout, the line is as the repository wrote it.
+        self.assertEqual("`symq -C <worktree> def|refs|callers <Name>`", sdd_pr.code_index(str(self.root)))
+        for spelling in ("<checkout>", "<root>"):
+            (self.root / "docs" / "ai-workflow.md").write_text(self.COMMAND.replace("<worktree>", spelling),
+                                                               encoding="utf-8")
+            self.assertEqual("`symq -C '/a b' def|refs|callers <Name>`", sdd_pr.code_index(str(self.root), "/a b"))
+
+    def test_start_puts_the_code_index_in_the_review_brief(self):
+        # Reviewers get no worker brief: the review brief carries the same command, for this checkout.
+        self.descriptor(forge="none", extra="  agents:\n    reviewers: [lang:reviewer]\n")
+        (self.root / "docs" / "ai-workflow.md").write_text(self.COMMAND, encoding="utf-8")
+        self.use(git_routes(names="a.go\n", diff="DIFF"))
+        code, out, err = self.run_main("start", "--agent", "claude-opus-5-5", "--lane", "full")
+        self.assertEqual(0, code, err)
+        brief = (self.root / ".sdd" / "review" / HEAD[:7] / "brief.md").read_text(encoding="utf-8")
+        here = shlex.quote(os.path.abspath(str(self.root)))
+        self.assertIn("- **Code index:** `symq -C %s def|refs|callers <Name>`: ask it where a symbol" % here, brief)
+
+    def test_start_names_no_code_index_when_the_repository_has_none(self):
+        self.descriptor(forge="none", extra="  agents:\n    reviewers: [lang:reviewer]\n")
+        self.use(git_routes(names="a.go\n", diff="DIFF"))
+        code, out, err = self.run_main("start", "--agent", "claude-opus-5-5", "--lane", "full")
+        self.assertEqual(0, code, err)
+        brief = (self.root / ".sdd" / "review" / HEAD[:7] / "brief.md").read_text(encoding="utf-8")
+        self.assertNotIn("Code index", brief)
+        self.assertIn("- **Range** ", brief)
 
     def test_a_mechanical_task_inherits_the_worker_model_and_one_skill_reads_as_a_list(self):
         self.descriptor(forge="none", extra="  agents:\n    worker_model: opus\n    worker_skills: lang:router\n")

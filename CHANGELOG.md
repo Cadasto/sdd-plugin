@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Tools: `sdd-pr start` writes the repository's code index into the review brief, so reviewers get the command workers get.
+
+### Changed
+- Tools: `sdd-pr brief` fills `<worktree>`, `<checkout>` or `<root>` in the code-index line with the worktree's path, so the line can be a command ready to run.
+- Templates: `ai-workflow.md` § Orchestration asks for the command that answers symbol questions, not a tool's name; `brief.md` and `task-review.md` carry it.
+- Agents: `sdd-implementer` sends a symbol question to the brief's `Code index` command.
+- Skills: `sdd-scaffold` suggests go-coding's `gosym` command for the code index when it finds `go.mod`.
+- Docs: `examples.md` and `quick-start.md` describe the code-index command.
+
 ## [0.22.1] - 2026-12-03
 
 The board lists a delivery stopped at its gate before its first review pass. Only `sdd-pr` changed; the vendored gate carries the new version line only, so re-vendoring it is optional.

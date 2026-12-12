@@ -219,7 +219,7 @@ Headless runs: [headless.md](headless.md).
   branch with no findings file or notes. A worktree it runs in is left, with the commands; the pull request
   and the remote branch are never touched.
 - `brief [--task <words>]` — prints `references/templates/brief.md` with the branch, worktree, worker skills
-  and code index filled, and the dispatch model on standard error; writes nothing.
+  and code-index command filled, and the dispatch model on standard error; writes nothing.
 - `pull`, `post [--dry-run]`, `resolve` — § The forge mirror.
 
 `--json` gives a program the same facts, with an integer `schema_version` that a removed or changed field raises.

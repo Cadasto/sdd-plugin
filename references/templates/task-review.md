@@ -2,7 +2,7 @@
      task, only when agents.task_review is on. Filled per dispatch and passed in the dispatch; not committed. -->
 # Task review — <branch> · <task>
 
-**Brief.** <the task's brief: Task, Cites, Clauses, Files, Verify, quoted>
+**Brief.** <the task's brief: Task, Cites, Clauses, Files, Verify, Code index, quoted>
 **Diff.** <the task's hunks as `git -C <worktree> diff <base>..<head> -- <Files>` prints them, never retyped>
 **Scope test.** Behaviour no binding sentence in the brief states is a finding.
 **Rules.** Report-only: edit nothing in the worktree under review. A mutation for evidence runs in an
