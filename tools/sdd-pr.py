@@ -1931,7 +1931,7 @@ def lane_of(args, pr: Optional[dict], normative: int, profile: str) -> str:
 BRIEF = """# Review brief: {branch} at `{head}`
 
 - **Checkout** `{root}`: read and run everything there; the paths in your hunks are relative to it.
-- **Range** {range} (diff from `{start}`), profile {profile}, lane {lane}. Review only this range.
+{index}- **Range** {range} (diff from `{start}`), profile {profile}, lane {lane}. Review only this range.
 - **Your hunks** are in the patch your dispatch names. Read the changed hunks and what surrounds them, not
   whole files, and ask for every file you need in one turn.
 - **Gate log:** {gate}
@@ -2065,11 +2065,15 @@ def cmd_start(session: Session, args) -> int:
                     "quoted as given: %s. Check the seam: the contract this branch provides to them or consumes "
                     "from them.\n" % "; ".join(json.dumps(value, ensure_ascii=False) for value in related)
                     if related else "")
+    # The repository's code index, as the worker brief carries it: reviewers get no worker brief.
+    index = code_index(session.root, root)
+    index_line = ("- **Code index:** %s: ask it where a symbol is defined, used, implemented or called before you "
+                  "read files; `grep` is for literals and prose.\n" % index if index else "")
     here = os.path.dirname(os.path.abspath(__file__))
     brief = os.path.join(out, "brief.md")
     with open(brief, "w", encoding="utf-8") as handle:
         handle.write(BRIEF.format(branch=session.branch, head=head, root=root, range="%s..HEAD" % rng.split("..")[0][:12],
-                                  start=start[:12], profile=profile,
+                                  start=start[:12], profile=profile, index=index_line,
                                   lane=lane.split(" (")[0], gate=gate_line, drift=drift_line, resolved=resolved,
                                   binding=", ".join("`%s`" % b for b in binding) or "none", related=related_line,
                                   sdd_pr=shlex.quote(os.path.join(here, "sdd-pr.py")), root_arg=shlex.quote(root),
@@ -3458,9 +3462,15 @@ BRIEF_TEMPLATE = os.path.join("references", "templates", "brief.md")
 AI_WORKFLOW = os.path.join("docs", "ai-workflow.md")
 
 
-def code_index(root: str) -> str:
-    """What the `Code index:` bullet of docs/ai-workflow.md § Orchestration names: its first `…` span, else the
-    bullet on one line; "" when there is none, the file is unreadable, or the bullet is still the placeholder."""
+#: What a code-index command may write for the checkout it runs in; a brief fills it in.
+INDEX_CHECKOUT_RE = re.compile(r"<(?:worktree|checkout|root)>")
+
+
+def code_index(root: str, checkout: Optional[str] = None) -> str:
+    """What the `Code index:` bullet of docs/ai-workflow.md § Orchestration names: its first `…` span, a tool
+    or the command that queries it, else the bullet on one line; "" when there is none, the file is
+    unreadable, or the bullet is still the placeholder. With ``checkout``, that path stands, quoted for the
+    shell, where the command writes `<worktree>`, `<checkout>` or `<root>`."""
     try:
         with open(os.path.join(root, AI_WORKFLOW), encoding="utf-8") as handle:
             lines = handle.read().splitlines()
@@ -3483,7 +3493,9 @@ def code_index(root: str) -> str:
     value = " ".join(part for part in found if part)
     name = re.match(r"`[^`]+`", value)
     value = name.group(0) if name else value  # the name, not the template's guidance after it
-    return "" if value.strip("`").startswith("<") else value
+    if value.strip("`").startswith("<"):
+        return ""
+    return INDEX_CHECKOUT_RE.sub(lambda _: shlex.quote(checkout), value) if checkout else value
 
 
 def fill_field(text: str, label: str, value: str) -> str:
@@ -3516,7 +3528,7 @@ def cmd_brief(session: Session, args) -> int:
     skills = _setting(session.data, "agents", "worker_skills")
     skills = skills if isinstance(skills, list) else [skills] if skills else []
     text = fill_field(text, "Skills", ", ".join(str(s) for s in skills) or "none")
-    text = fill_field(text, "Code index", code_index(session.root))
+    text = fill_field(text, "Code index", code_index(session.root, os.path.abspath(session.root)))
     text = fill_field(text, "Worktree", os.path.abspath(session.root))
     text = fill_field(text, "Branch", session.branch)
     sys.stdout.write(text)
@@ -3736,7 +3748,7 @@ EPILOGS = {
 a reviewer's ``` fence lines are skipped; a critical or important line needs evidence:; a line about code or
 a document the branch did not change ends · outside, and add drops it from a line the branch changed""",
     "brief": """prints references/templates/brief.md with the title, Skills (agents.worker_skills), Code index
-(docs/ai-workflow.md § Orchestration), Worktree and Branch (--root's; a parallel worker under
+(the command docs/ai-workflow.md § Orchestration names, its <worktree> filled in), Worktree and Branch (--root's; a parallel worker under
 agents.worktree_per_worker: sdd-pr --root <its worktree> brief) filled, and names the dispatch model on
 stderr; redirect it to a file under .sdd/, then fill every field still in <…>. Writes nothing.""",
     "start": """prints the dispatch plan: one line per reviewer with its patch; dispatch each with
