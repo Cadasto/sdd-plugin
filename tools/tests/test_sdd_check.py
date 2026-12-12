@@ -1891,11 +1891,14 @@ class TestReport(BaselineCase):
 
     def test_families_run_and_skipped_are_named(self):
         report = sdd_check.run_check(self.tmp, only=None, changelog_all=False)
-        expected = [f for f in sdd_check.FAMILIES if f in sdd_check.CHECKS and f != "draft-reason"]
+        expected = [
+            f for f in sdd_check.FAMILIES if f in sdd_check.CHECKS and f not in ("draft-reason", "archive")
+        ]
         self.assertEqual(expected, report.families_run)
         rendered = report.render(self.tmp)
         self.assertIn("families run: %s;" % ", ".join(expected), rendered)
         self.assertIn("draft-reason (off)", rendered)
+        self.assertIn("archive (no archive page)", rendered)
         for family, reason in report.families_skipped.items():
             self.assertIn("%s (%s)" % (family, reason), rendered)
 
@@ -3663,6 +3666,235 @@ class TestContextBundle(BaselineCase):
 # ---------------------------------------------------------------------------
 # The built-in selftest
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# citations — a paragraph cites an identifier once, and never as a chain
+# ---------------------------------------------------------------------------
+REFUSE_LINE = "The service MUST refuse to start when a declared variable is absent."
+
+
+class TestCitationsFamily(BaselineCase):
+    def cite(self, text):
+        self.edit(SPEC_REL, REFUSE_LINE, text)
+
+    def test_the_same_identifier_twice_in_a_paragraph(self):
+        self.cite(REFUSE_LINE[:-1] + " (ADR-0007),\nas ADR-0007 decided.")
+        finding = self.assert_finding(self.run_only("citations"), "ADR-0007 is cited 2 times", level="WARN")
+        # The anchor is the line of the second citation: the one to cut.
+        self.assertEqual("%s:%d" % (SPEC_REL, self.line_of(SPEC_REL, "as ADR-0007 decided")), finding.anchor)
+
+    def test_the_same_identifier_in_two_paragraphs_is_clean(self):
+        self.cite(REFUSE_LINE[:-1] + " (ADR-0007).\n\nADR-0007 records why.")
+        self.assert_clean(self.run_only("citations"))
+
+    def test_a_chain_of_three_in_one_parenthesis(self):
+        self.cite(REFUSE_LINE[:-1] + " (REQ-FOUND-001, ADR-0007, SPEC-ENV §1).")
+        finding = self.assert_finding(self.run_only("citations"), "3 citations in one parenthesis", level="WARN")
+        self.assertIn("SPEC-ENV §1", finding.message)
+
+    def test_two_in_one_parenthesis_is_clean(self):
+        self.cite(REFUSE_LINE[:-1] + " (REQ-FOUND-001, ADR-0007).")
+        self.assert_clean(self.run_only("citations"))
+
+    def test_a_section_sign_spelled_with_a_space_is_the_same_citation(self):
+        self.cite(REFUSE_LINE[:-1] + " under §2, which § 2 owns.")
+        self.assert_finding(self.run_only("citations"), "§2 is cited 2 times", level="WARN")
+
+    def test_an_implements_line_and_a_heading_are_not_counted(self):
+        self.edit(SPEC_REL, "**Implements:** REQ-FOUND-001", "**Implements:** REQ-FOUND-001, REQ-FOUND-001")
+        self.assert_clean(self.run_only("citations"))
+
+    def test_a_link_to_a_file_named_for_the_identifier_is_one_citation(self):
+        self.cite(REFUSE_LINE[:-1] + " ([REQ-FOUND-001](../requirements/REQ-FOUND-001.md)).")
+        self.assert_clean(self.run_only("citations"))
+
+    def test_each_list_item_and_table_row_is_its_own_paragraph(self):
+        self.cite(REFUSE_LINE + "\n\n- ADR-0007 holds.\n- ADR-0007 again.\n\n| a | b |\n|---|---|\n| ADR-0008 | x |\n| ADR-0008 | y |")
+        self.assert_clean(self.run_only("citations"))
+
+    def test_a_code_span_is_not_a_citation(self):
+        self.cite(REFUSE_LINE[:-1] + " (ADR-0007): `ADR-0007` is its id.")
+        self.assert_clean(self.run_only("citations"))
+
+    def test_a_guide_is_not_read(self):
+        self.write("docs/guide.md", "---\nkind: guide\n---\n\n# Guide\n\nADR-0007 and ADR-0007 again.\n")
+        self.assert_clean(self.run_only("citations"))
+
+    def test_a_waiver_is_honoured_and_counted(self):
+        self.cite("<!-- sdd-check: allow citations -->\n" + REFUSE_LINE[:-1] + " (ADR-0007), as ADR-0007 says.")
+        report = self.run_only("citations")
+        self.assert_clean(report)
+        self.assertEqual([SPEC_REL], report.waived["citations"])
+
+    def test_the_informative_profile_skips_it(self):
+        self.edit("docs/.sdd.yaml", "profile: full", "profile: informative")
+        report = sdd_check.run_check(self.tmp, only=None, changelog_all=False)
+        self.assertEqual("profile informative", report.families_skipped.get("citations"))
+
+
+# ---------------------------------------------------------------------------
+# archive — an archived identifier is gone from the live tree
+# ---------------------------------------------------------------------------
+ARCHIVE_REL = "docs/archive.md"
+ARCHIVE_HEAD = "---\nkind: reference\n---\n\n# Archive\n\n| ID | Title | Why | Replaced by |\n|---|---|---|---|\n"
+ADR_0007 = "---\nkind: adr\nid: ADR-0007\ntitle: Read the environment\nstatus: superseded\ndate: 2026-01-01\n---\n\n# ADR-0007\n"
+
+
+class TestArchiveFamily(BaselineCase):
+    def archive(self, *rows, head=ARCHIVE_HEAD):
+        self.write(ARCHIVE_REL, head + "".join(row + "\n" for row in rows))
+
+    def test_no_archive_page_skips_the_family(self):
+        self.assertEqual("no archive page", self.run_only("archive").families_skipped.get("archive"))
+
+    def test_a_clean_archive(self):
+        self.archive("| ADR-0007 | Read the environment | superseded | ADR-0009 |")
+        report = self.run_only("archive")
+        self.assert_clean(report)
+        self.assertIn("archive", report.families_run)
+
+    def test_the_page_must_be_a_reference(self):
+        self.archive("| ADR-0007 | x | y | z |", head=ARCHIVE_HEAD.replace("kind: reference", "kind: guide"))
+        self.assert_finding(self.run_only("archive"), "must be 'reference'")
+
+    def test_an_archived_requirement_that_keeps_its_record(self):
+        self.archive("| REQ-FOUND-001 | Environment boundary | withdrawn | nothing |")
+        finding = self.assert_finding(self.run_only("archive"), "still has a record in the map")
+        self.assertEqual("%s:%d" % (ARCHIVE_REL, self.line_of(ARCHIVE_REL, "| REQ-FOUND-001")), finding.anchor)
+
+    def test_an_archived_adr_whose_file_remains(self):
+        self.write("docs/adr/0007-read-the-environment.md", ADR_0007)
+        self.archive("| ADR-0007 | Read the environment | superseded | ADR-0009 |")
+        self.assert_finding(self.run_only("archive"), "its decision record docs/adr/0007-read-the-environment.md")
+
+    def test_an_adr_file_named_by_number_alone_is_found(self):
+        self.write("docs/adr/0007-read-the-environment.md", ADR_0007.replace("id: ADR-0007\n", ""))
+        self.archive("| ADR-0007 | Read the environment | superseded | ADR-0009 |")
+        self.assert_finding(self.run_only("archive"), "still exists")
+
+    def test_an_identifier_archived_twice(self):
+        self.archive("| ADR-0007 | a | b | c |", "| [`ADR-0007`](x) | a | b | c |")
+        self.assert_finding(self.run_only("archive"), "archived twice")
+
+    def test_a_live_specification_citing_an_archived_identifier(self):
+        self.archive("| ADR-0007 | Read the environment | superseded | ADR-0009 |")
+        self.edit(SPEC_REL, REFUSE_LINE, REFUSE_LINE[:-1] + ", as ADR-0007 decided.")
+        finding = self.assert_finding(self.run_only("archive"), "cites ADR-0007, which is archived", level="WARN")
+        self.assertTrue(finding.anchor.startswith(SPEC_REL + ":"))
+
+    def test_a_guide_citing_an_archived_identifier_is_not_read(self):
+        self.archive("| ADR-0007 | Read the environment | superseded | ADR-0009 |")
+        self.write("docs/guide.md", "---\nkind: guide\n---\n\n# Guide\n\nADR-0007 was the old way.\n")
+        self.assert_clean(self.run_only("archive"))
+
+    def test_code_citing_an_archived_requirement(self):
+        self.archive("| REQ-FOUND-002 | Old boundary | folded | REQ-FOUND-001 |")
+        self.write("src/env/old.py", "# REQ-FOUND-002\n")
+        self.assert_finding(self.run_only("tree-to-map"), "cites REQ-FOUND-002, which is archived", level="WARN")
+
+    def test_paths_archive_may_move_the_page(self):
+        self.edit("docs/.sdd.yaml", "    adr: docs/adr\n", "    adr: docs/adr\n    archive: docs/adr/archive.md\n")
+        self.write("docs/adr/archive.md", ARCHIVE_HEAD + "| REQ-FOUND-001 | a | b | c |\n")
+        self.assert_finding(self.run_only("archive"), "still has a record in the map")
+
+    def test_paths_archive_naming_a_directory(self):
+        self.edit("docs/.sdd.yaml", "    adr: docs/adr\n", "    adr: docs/adr\n    archive: docs/adr\n")
+        self.assert_finding(self.run_only("descriptor"), "paths.archive: 'docs/adr' must name a file")
+
+    def test_the_archive_stays_out_of_the_adr_index(self):
+        self.archive("| ADR-0007 | Read the environment | superseded | ADR-0009 |")
+        code, _ = sdd_check.generate(self.tmp)
+        self.assertEqual(0, code)
+        self.assertNotIn("ADR-0007", (self.tmp / "docs/adr/README.md").read_text(encoding="utf-8"))
+        self.assert_clean(sdd_check.run_check(self.tmp, only=None, changelog_all=False))
+
+
+# ---------------------------------------------------------------------------
+# rules-diff — what a rewrite did to keywords, code spans and numbers
+# ---------------------------------------------------------------------------
+class TestRulesDiff(GitCase):
+    def setUp(self):
+        super().setUp()
+        self.init_git()
+        self.edit(SPEC_REL, REFUSE_LINE, REFUSE_LINE + "\n\n## §2 — Limits\n\nA name MUST NOT exceed 64 bytes in `NAME_MAX` (ADR-0007).\n")
+        self.commit("baseline")
+        self.git("branch", "base")
+
+    def run_main(self, argv):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = sdd_check.main(argv)
+        return code, buffer.getvalue()
+
+    def diff(self):
+        return self.run_main(["rules-diff", "base", "--root", str(self.tmp)])
+
+    def test_no_change_is_ok(self):
+        code, out = self.diff()
+        self.assertEqual(0, code, out)
+        self.assertIn("rules-diff: OK", out)
+
+    def test_a_dropped_citation_and_a_reworded_title_are_no_change(self):
+        self.edit(SPEC_REL, " (ADR-0007)", "")
+        self.edit(SPEC_REL, "## §2 — Limits", "## §2 — Name limits")
+        code, out = self.diff()
+        self.assertEqual(0, code, out)
+
+    def test_a_dropped_keyword_code_span_and_number(self):
+        self.edit(SPEC_REL, "A name MUST NOT exceed 64 bytes in `NAME_MAX`", "A name is short")
+        code, out = self.diff()
+        self.assertEqual(1, code, out)
+        self.assertIn(SPEC_REL + "\n", out)
+        self.assertIn("  §2: MUST NOT 1 → 0; code − `NAME_MAX`; number − 64", out)
+        self.assertIn("1 section in 1 file changed since base", out)
+
+    def test_content_moved_between_sections_says_so(self):
+        self.edit(SPEC_REL, "\n\nThe service MUST refuse", "\n\n## §3 — Refusal\n\nThe service MUST refuse")
+        self.edit(SPEC_REL, "## §3 — Refusal\n\n" + REFUSE_LINE + "\n\n## §2 — Limits\n", "## §2 — Limits\n")
+        self.edit(SPEC_REL, "(ADR-0007).\n", "(ADR-0007).\n\n" + REFUSE_LINE + "\n")
+        code, out = self.diff()
+        self.assertEqual(1, code, out)
+        self.assertIn("totals unchanged: content moved between sections", out)
+
+    def test_a_removed_section_is_named(self):
+        text = (self.tmp / SPEC_REL).read_text(encoding="utf-8")
+        self.write(SPEC_REL, text.split("## §2")[0])
+        code, out = self.diff()
+        self.assertEqual(1, code, out)
+        self.assertIn("§2 (section gone): MUST NOT 1 → 0", out)
+
+    def test_a_removed_requirement_file_is_named(self):
+        (self.tmp / REQ_REL).unlink()
+        code, out = self.diff()
+        self.assertEqual(1, code, out)
+        self.assertIn(REQ_REL + " (file gone)", out)
+        self.assertIn("Acceptance criteria (section gone): list items 2 → 0", out)
+
+    def test_a_merged_acceptance_criterion_is_named(self):
+        self.edit(
+            REQ_REL,
+            "- A start with every declared variable set is accepted.\n- A start",
+            "- A start with every declared variable set is accepted, and a start",
+        )
+        code, out = self.diff()
+        self.assertEqual(1, code, out)
+        self.assertIn("  Acceptance criteria: list items 2 → 1", out)
+
+    def test_a_guide_is_not_compared(self):
+        self.edit("docs/development-process.md", "Write the specification first", "You MUST write the spec first")
+        code, out = self.diff()
+        self.assertEqual(0, code, out)
+
+    def test_an_unknown_ref_exits_two(self):
+        code, out = self.run_main(["rules-diff", "no-such-ref", "--root", str(self.tmp)])
+        self.assertEqual(2, code, out)
+        self.assertIn("no merge base", out)
+
+    def test_rules_diff_needs_one_ref(self):
+        code, out = self.run_main(["rules-diff", "--root", str(self.tmp)])
+        self.assertEqual(2, code, out)
+        self.assertIn("rules-diff takes exactly one ref", out)
+
+
 class TestSelftest(unittest.TestCase):
     def test_selftest_returns_zero(self):
         buffer = io.StringIO()

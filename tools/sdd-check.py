@@ -22,6 +22,7 @@ if sys.version_info < (3, 11):
     sys.exit(2)
 
 import collections
+import contextlib
 import dataclasses
 import difflib
 import fnmatch
@@ -52,7 +53,9 @@ FAMILIES = (
     "doc-kinds",
     "rfc2119",
     "one-home",
+    "citations",
     "links",
+    "archive",
     "changelog",
     "generated",
     "draft-reason",
@@ -72,7 +75,9 @@ DEFAULT_SEVERITY = {
     "doc-kinds": "warn",
     "rfc2119": "warn",
     "one-home": "error",
+    "citations": "warn",
     "links": "error",
+    "archive": "error",
     "changelog": "warn",
     "generated": "error",
     "draft-reason": "off",
@@ -94,6 +99,7 @@ INFORMATIVE_SKIPPED = (
     "tree-to-map",
     "rfc2119",
     "one-home",
+    "citations",
     "draft-reason",
 )
 DEFAULT_CONSTITUTION = "docs/architecture.md"
@@ -853,6 +859,7 @@ DEFAULT_PATHS = {
     "requirements": "docs/requirements",
     "specifications": "docs/specifications",
     "adr": "docs/adr",
+    "archive": "docs/archive.md",
 }
 
 
@@ -1139,6 +1146,11 @@ class Descriptor:
         if self.is_file_form(rel):
             return self.resolve(rel)
         return self.resolve(rel) / "README.md"
+
+    def archive_path(self) -> Path:
+        """The archive page: one line per archived requirement or ADR (methodology §6)."""
+        rel = _as_str(self.paths.get("archive"), DEFAULT_PATHS["archive"]) or DEFAULT_PATHS["archive"]
+        return self.resolve(rel)
 
     def specification_files(self) -> List[Path]:
         rel = self.paths.get("specifications", DEFAULT_PATHS["specifications"])
@@ -1595,6 +1607,8 @@ def check_descriptor(ctx: Context, report: "Report") -> None:
             add("paths.%s: '%s' does not exist" % (key, rel))
     if "plans" in desc.paths:
         note("paths.plans", "paths.plans is no longer read; delete the line")
+    if "archive" in desc.paths and desc.archive_path().is_dir():
+        add("paths.archive: '%s' must name a file, not a directory" % desc.paths["archive"])
     if informative and "constitution" in desc.paths and not desc.resolve(desc.constitution()).is_file():
         add("paths.constitution: '%s' is not a file" % desc.constitution())
     if not desc.traceability:
@@ -2150,6 +2164,7 @@ def check_tree_to_map(ctx: Context, report: "Report") -> None:
     if not desc.code_roots:
         roots = [ctx.root]
     skip = _code_skip_set(desc)
+    archived = {ident for ident, _ in archive_entries(ctx)}
     for path in _code_files(ctx, roots, skip):
         try:
             text = path.read_text(encoding="utf-8")
@@ -2168,7 +2183,11 @@ def check_tree_to_map(ctx: Context, report: "Report") -> None:
                 seen.add(token)
                 anchor = "%s:%d" % (rel, lineno)
                 record = ctx.records_by_id.get(token)
-                if record is None:
+                if record is None and token in archived:
+                    report.add(
+                        "tree-to-map", level, anchor, "cites %s, which is archived; cite what replaced it" % token
+                    )
+                elif record is None:
                     report.add("tree-to-map", level, anchor, "unknown identifier cited: %s" % token)
                 elif is_test and not record.tests:
                     report.add(
@@ -2506,6 +2525,195 @@ def check_one_home(ctx: Context, report: "Report") -> None:
                 )
 
 
+#: A chain of this many citations in one parenthesis is a citation list, not a citation.
+CITATION_CHAIN = 3
+_ADR_TOKEN = r"ADR-\d+"
+#: A section citation: ``§7.2``, or a document's short name and its section, ``SPEC-CONF §7.2``.
+_SECTION_TOKEN = r"(?:[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*\s)?§\s?\d+(?:\.\d+)*"
+_PAREN_GROUP_RE = re.compile(r"\(([^()]*)\)")
+_IMPLEMENTS_RE = re.compile(r"^\s*(?:[-*+]\s+)?\*\*Implements:\*\*")
+
+
+def _citation_re(desc: "Descriptor") -> "re.Pattern":
+    """Every identifier a document cites: a requirement, an ADR, or a section."""
+    return re.compile(
+        r"(?<![0-9A-Za-z_-])(%s|%s|%s)(?![0-9A-Za-z_-])"
+        % (desc.req_pattern().pattern, _ADR_TOKEN, _SECTION_TOKEN)
+    )
+
+
+def _citation_key(token: str) -> str:
+    """One citation spelled one way: ``§ 7`` and ``§7`` are the same section."""
+    return re.sub(r"§\s+", "§", token)
+
+
+def _citation_paragraphs(text: str) -> List[List[Tuple[int, str]]]:
+    """The prose paragraphs a citation count runs over, as lists of ``(line, text)``.
+
+    A blank line, a heading, a list item and a table row each end a paragraph, so one item
+    or one row is one paragraph. Headings and ``**Implements:**`` lines are left out: a
+    heading names its section's subject, and an Implements line lists requirements by
+    design. Link targets are dropped, keeping the text a reader sees, so a link to a file
+    named for an identifier is not a second citation of it.
+    """
+    out: List[List[Tuple[int, str]]] = []
+    current: List[Tuple[int, str]] = []
+
+    def flush():
+        if current:
+            out.append(list(current))
+            current.clear()
+
+    for lineno, line in strip_noncontent(text):
+        stripped = line.strip()
+        if not stripped or _HEADING_RE.match(stripped):
+            flush()
+            continue
+        if _IMPLEMENTS_RE.match(stripped):
+            flush()
+            continue
+        if _LIST_ITEM_RE.match(stripped) or stripped.startswith("|"):
+            flush()
+        visible = _REFERENCE_LINK_RE.sub(r"\1", _INLINE_LINK_RE.sub(r"\1", stripped))
+        current.append((lineno, visible))
+        if stripped.startswith("|"):
+            flush()
+    flush()
+    return out
+
+
+def check_citations(ctx: Context, report: "Report") -> None:
+    """A paragraph cites an identifier once, and never as a chain (artefact-prose.md)."""
+    level = ctx.level("citations")
+    pattern = _citation_re(ctx.desc)
+    documents = 0
+    for path in ctx.docs_files():
+        if effective_kind(ctx, path) not in NORMATIVE_KINDS:
+            continue
+        if _waived(ctx, report, "citations", path):
+            continue
+        documents += 1
+        rel = ctx.rel(path)
+        for paragraph in _citation_paragraphs(ctx.read(path)):
+            counts: Dict[str, int] = collections.Counter()
+            #: Where each repeated identifier is cited the second time: the line to edit.
+            second: Dict[str, int] = {}
+            for lineno, line in paragraph:
+                for match in pattern.finditer(line):
+                    key = _citation_key(match.group(1))
+                    counts[key] += 1
+                    if counts[key] == 2:
+                        second[key] = lineno
+                for group in _PAREN_GROUP_RE.findall(line):
+                    cited = pattern.findall(group)
+                    if len(cited) >= CITATION_CHAIN:
+                        report.add(
+                            "citations",
+                            level,
+                            "%s:%d" % (rel, lineno),
+                            "%d citations in one parenthesis (%s); keep the one the sentence rests on"
+                            % (len(cited), ", ".join(_citation_key(c) for c in cited)),
+                        )
+            for key, lineno in second.items():
+                report.add(
+                    "citations",
+                    level,
+                    "%s:%d" % (rel, lineno),
+                    "%s is cited %d times in one paragraph; cite it once" % (key, counts[key]),
+                )
+    if not documents:
+        report.skip("citations", "no requirement, specification or ADR document")
+
+
+def _adr_ids(ctx: Context) -> Dict[str, Path]:
+    """Every decision record's id, from its ``id:`` frontmatter or its file name."""
+    found: Dict[str, Path] = {}
+    for path in _listed_adrs(ctx):
+        ident = _as_str(_quiet_frontmatter(ctx.read(path)).get("id"))
+        match = re.match(r"(?:ADR-)?(\d+)", ident or path.name)
+        if match:
+            found["ADR-%s" % match.group(1)] = path
+    return found
+
+
+def archive_entries(ctx: Context) -> List[Tuple[str, int]]:
+    """Every identifier the archive page lists, with its line: the requirement or ADR id in
+    the first cell of a table row. No page, no entries."""
+    path = ctx.desc.archive_path()
+    if not path.is_file():
+        return []
+    pattern = re.compile(
+        r"(?<![0-9A-Za-z_-])(%s|%s)(?![0-9A-Za-z_-])" % (ctx.desc.req_pattern().pattern, _ADR_TOKEN)
+    )
+    entries: List[Tuple[str, int]] = []
+    for lineno, _, cells in table_rows(ctx.read(path)):
+        match = pattern.search(_cell_text(cells[0])) if cells else None
+        if match:
+            entries.append((match.group(1), lineno))
+    return entries
+
+
+def check_archive(ctx: Context, report: "Report") -> None:
+    """An archived identifier is gone from the live tree: no record, no decision record, and
+    no live requirement, specification or ADR still citing it (methodology §6)."""
+    level = ctx.level("archive")
+    path = ctx.desc.archive_path()
+    if not path.is_file():
+        report.skip("archive", "no archive page")
+        return
+    rel = ctx.rel(path)
+    kind = doc_kind(ctx, path)
+    if kind != "reference":
+        report.add(
+            "archive",
+            level,
+            rel,
+            "the archive page declares kind '%s'; it must be 'reference', which binds nothing"
+            % (kind or "none"),
+        )
+    live_adrs = _adr_ids(ctx)
+    archived: Dict[str, int] = {}
+    for ident, lineno in archive_entries(ctx):
+        anchor = "%s:%d" % (rel, lineno)
+        if ident in archived:
+            report.add("archive", level, anchor, "%s is archived twice (first at line %d)" % (ident, archived[ident]))
+            continue
+        archived[ident] = lineno
+        if ident in ctx.records_by_id:
+            report.add(
+                "archive",
+                level,
+                anchor,
+                "%s is archived and still has a record in the map; drop the record or the archive line" % ident,
+            )
+        if ident in live_adrs:
+            report.add(
+                "archive",
+                level,
+                anchor,
+                "%s is archived and its decision record %s still exists; delete the file or the archive line"
+                % (ident, ctx.rel(live_adrs[ident])),
+            )
+    if not archived:
+        return
+    cited = re.compile(
+        r"(?<![0-9A-Za-z_-])(%s)(?![0-9A-Za-z_-])"
+        % "|".join(re.escape(i) for i in sorted(archived, key=len, reverse=True))
+    )
+    for doc in ctx.docs_files():
+        if doc == path or effective_kind(ctx, doc) not in NORMATIVE_KINDS:
+            continue
+        doc_rel = ctx.rel(doc)
+        for lineno, line in strip_noncontent(ctx.read(doc)):
+            for ident in sorted(set(cited.findall(line))):
+                report.add(
+                    "archive",
+                    "WARN",
+                    "%s:%d" % (doc_rel, lineno),
+                    "cites %s, which is archived; cite what replaced it" % ident,
+                )
+
+
 #: A target that opens with one of these leaves the repository, so the gate cannot follow it.
 LINK_SCHEMES = ("http:", "https:", "mailto:", "ftp:", "tel:", "data:")
 
@@ -2825,7 +3033,9 @@ CHECKS = {
     "doc-kinds": check_doc_kinds,
     "rfc2119": check_rfc2119,
     "one-home": check_one_home,
+    "citations": check_citations,
     "links": check_links,
+    "archive": check_archive,
     "changelog": check_changelog,
     "generated": check_generated,
     "draft-reason": check_draft_reason,
@@ -3026,9 +3236,10 @@ def _load_records_or_report(desc: Descriptor, report: "Report") -> Tuple[List[Re
     return records, True
 
 
-def _baseline(root: Path, ref: str, only: Optional[List[str]], changelog_all: bool) -> Optional[List[Finding]]:
-    """What the gate reported where HEAD left ``ref``, their merge base: the same run on an export of
-    that commit. ``None`` when git cannot find ``ref`` or the merge base here."""
+@contextlib.contextmanager
+def _merge_base_export(root: Path, ref: str):
+    """An export of the merge base of ``ref`` and HEAD in a temporary directory, as the path
+    that matches ``root`` inside it; ``None`` when git cannot find ``ref`` or the merge base."""
 
     def run(*args, where: Path = root) -> Optional[bytes]:
         try:
@@ -3045,7 +3256,8 @@ def _baseline(root: Path, ref: str, only: Optional[List[str]], changelog_all: bo
     # Exported from the top of the repository: from a subdirectory, git archives that subdirectory alone.
     archive = run("archive", "--format=tar", base, where=Path(top)) if base and top else None
     if not archive:
-        return None
+        yield None
+        return
     prefix = text(run("rev-parse", "--show-prefix"))
     with tempfile.TemporaryDirectory() as tmp:
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
@@ -3053,7 +3265,16 @@ def _baseline(root: Path, ref: str, only: Optional[List[str]], changelog_all: bo
                 tar.extractall(tmp, filter="data")
             else:  # Python before 3.12; the archive is git's own export of this repository
                 tar.extractall(tmp)
-        return run_check(Path(tmp) / prefix, only, changelog_all).findings
+        yield Path(tmp) / prefix
+
+
+def _baseline(root: Path, ref: str, only: Optional[List[str]], changelog_all: bool) -> Optional[List[Finding]]:
+    """What the gate reported where HEAD left ``ref``, their merge base: the same run on an export of
+    that commit. ``None`` when git cannot find ``ref`` or the merge base here."""
+    with _merge_base_export(root, ref) as base_root:
+        if base_root is None:
+            return None
+        return run_check(base_root, only, changelog_all).findings
 
 
 def _same_finding(finding: Finding) -> Tuple[str, str, str, str]:
@@ -3920,7 +4141,9 @@ _BASELINE_FILES = {
       doc-kinds: warn
       rfc2119: warn
       one-home: error
+      citations: warn
       links: error
+      archive: error
       changelog: warn
       generated: error
       draft-reason: off
@@ -4240,6 +4463,163 @@ def run_context(root: Path, requirement: str) -> int:
 
 
 # ---------------------------------------------------------------------------
+# rules-diff — what a rewrite did to the binding content, section by section
+# ---------------------------------------------------------------------------
+
+#: The kinds whose text a reader builds and tests against: a tidy pass must keep their content.
+RULES_DIFF_KINDS = ("specification", "requirement")
+#: A number in prose: a status, a limit, a version. Not part of an identifier, a date or a word.
+_NUMBER_RE = re.compile(r"(?<![\w.§-])\d+(?:\.\d+)*(?![\w-])")
+_SECTION_NUMBER_RE = re.compile(r"§\s?\d+(?:\.\d+)*")
+_RULE_AXES = ("keywords", "items", "code", "numbers")
+
+
+def rule_content(text: str, desc: "Descriptor") -> Dict[str, Dict[str, "collections.Counter"]]:
+    """Per section, what a rewrite must keep: the RFC-2119 keywords, the list items (a rule
+    under a keyword sentence, an acceptance criterion), the code spans and the numbers, each
+    counted.
+
+    A section is keyed by the section number its heading carries (``§7.2``), so a reworded
+    title keeps its key; a heading with none is keyed under the last numbered one. Text above
+    the first heading is ``(top)``. Citations and link targets are not numbers here: a tidy
+    pass drops redundant citations on purpose. Generated blocks are left out.
+    """
+    citation = _citation_re(desc)
+    generated = [(start, end) for _, start, end in generated_blocks(text)]
+    raw = dict(_content_lines(text, False))
+    sections: Dict[str, Dict[str, collections.Counter]] = {}
+    key, numbered = "(top)", ""
+
+    def bucket(name: str) -> Dict[str, collections.Counter]:
+        return sections.setdefault(name, {axis: collections.Counter() for axis in _RULE_AXES})
+
+    for lineno, line in strip_noncontent(text):
+        if any(start <= lineno <= end for start, end in generated):
+            continue
+        stripped = line.strip()
+        heading = _HEADING_RE.match(stripped)
+        if heading:
+            title = heading.group(2).strip().rstrip("#").strip()
+            number = _SECTION_NUMBER_RE.search(title)
+            if number:
+                numbered = key = re.sub(r"\s", "", number.group(0))
+            else:
+                key = "%s › %s" % (numbered, title) if numbered else title
+            bucket(key)
+            continue
+        if not stripped:
+            continue
+        found = bucket(key)
+        found["keywords"].update(KEYWORD_RE.findall(line))
+        if _LIST_ITEM_RE.match(stripped):
+            found["items"]["list items"] += 1
+        found["code"].update(m.group(2).strip() for m in _CODE_SPAN_RE.finditer(raw.get(lineno, "")))
+        prose = _LIST_ITEM_RE.sub("", stripped, 1)
+        prose = _REFERENCE_LINK_RE.sub(r"\1", _INLINE_LINK_RE.sub(r"\1", prose))
+        found["numbers"].update(_NUMBER_RE.findall(citation.sub(" ", prose)))
+    return sections
+
+
+def _rule_documents(root: Path) -> Tuple[Optional[Dict[str, Dict[str, Dict[str, "collections.Counter"]]]], Optional[str]]:
+    """``(content per document, None)`` for every requirement and specification under ``root``,
+    or ``(None, message)`` when its descriptor does not load."""
+    desc, message = _load_descriptor(root)
+    if message:
+        return None, message
+    ctx = Context(root, desc, [])
+    return {
+        ctx.rel(path): rule_content(ctx.read(path), desc)
+        for path in ctx.docs_files()
+        if effective_kind(ctx, path) in RULES_DIFF_KINDS
+    }, None
+
+
+def _axis_delta(axis: str, before: "collections.Counter", after: "collections.Counter") -> List[str]:
+    """One phrase per change on one axis: ``MUST 3 → 2``, ``list items 4 → 3``,
+    ``code − `x```, ``number + 400``."""
+    if axis in ("keywords", "items"):
+        return [
+            "%s %d → %d" % (word, before[word], after[word])
+            for word in sorted(set(before) | set(after))
+            if before[word] != after[word]
+        ]
+    label = "code" if axis == "code" else "number"
+    show = (lambda v: "`%s`" % v) if axis == "code" else str
+    out = []
+    for sign, items in (("−", before - after), ("+", after - before)):
+        if items:
+            out.append("%s %s %s" % (label, sign, ", ".join(show(v) for v in sorted(items.elements()))))
+    return out
+
+
+def rules_diff(before: Dict[str, dict], after: Dict[str, dict]) -> List[str]:
+    """The report lines: per document, each section whose keywords, code spans or numbers
+    changed. A document whose totals did not change says so: its content moved between
+    sections, which a reviewer still reads but is not a lost rule."""
+    lines: List[str] = []
+    for rel in sorted(set(before) | set(after)):
+        old, new = before.get(rel, {}), after.get(rel, {})
+        changed = []
+        for key in list(old) + [k for k in new if k not in old]:
+            empty = {axis: collections.Counter() for axis in _RULE_AXES}
+            was, now = old.get(key, empty), new.get(key, empty)
+            phrases = [p for axis in _RULE_AXES for p in _axis_delta(axis, was[axis], now[axis])]
+            if not phrases:
+                continue
+            state = " (section gone)" if key not in new else " (section new)" if key not in old else ""
+            changed.append("  %s%s: %s" % (key, state, "; ".join(phrases)))
+        if not changed and rel in before and rel in after:
+            continue
+        if not changed:
+            changed.append("  (no keyword, list item, code span or number)")
+
+        def totals(doc):
+            return {axis: sum((s[axis] for s in doc.values()), collections.Counter()) for axis in _RULE_AXES}
+
+        if rel not in after:
+            head = "%s (file gone)" % rel
+        elif rel not in before:
+            head = "%s (file new)" % rel
+        elif totals(old) == totals(new):
+            head = "%s (totals unchanged: content moved between sections)" % rel
+        else:
+            head = rel
+        lines.append(head)
+        lines.extend(changed)
+    return lines
+
+
+def run_rules_diff(root: Path, ref: str) -> int:
+    """CLI wiring for ``rules-diff``: exit 0 when nothing changed, 1 when something did, 2
+    when the comparison cannot be made."""
+    after, message = _rule_documents(root)
+    if message:
+        print(Report.fatal(message).render(root))
+        return 2
+    with _merge_base_export(root, ref) as base_root:
+        if base_root is None:
+            print("sdd-check: FAILED — rules-diff: '%s' and HEAD have no merge base git can find here" % ref)
+            return 2
+        before, message = _rule_documents(base_root)
+    if message:
+        print("sdd-check: FAILED — rules-diff: the merge base's %s" % message)
+        return 2
+    lines = rules_diff(before, after)
+    for line in lines:
+        print(line)
+    sections = sum(1 for line in lines if line.startswith("  "))
+    if not sections:
+        print("sdd-check rules-diff: OK — no keyword, list item, code span or number changed since %s" % ref)
+        return 0
+    files = len(lines) - sections
+    print(
+        "sdd-check rules-diff: %d section%s in %d file%s changed since %s"
+        % (sections, "" if sections == 1 else "s", files, "" if files == 1 else "s", ref)
+    )
+    return 1
+
+
+# ---------------------------------------------------------------------------
 # Selftest — runs the tool against the baseline fixture it carries, both clean and
 # mutated one rule at a time
 # ---------------------------------------------------------------------------
@@ -4367,6 +4747,26 @@ _REQUIREMENT_SECTION_WITHOUT_KEYWORD = _mutate_all(
 
 
 SELFTEST_CASES: Tuple[SelftestCase, ...] = (
+    SelftestCase(
+        "citation-repeated",
+        _mutate_edit(
+            "docs/specifications/env.md",
+            "The service MUST refuse to start when a declared variable is absent.",
+            "The service MUST refuse to start when a declared variable is absent (REQ-FOUND-001), "
+            "as REQ-FOUND-001 asks.",
+        ),
+        _finding_check("citations", "cited 2 times in one paragraph"),
+    ),
+    SelftestCase(
+        "archive-id-still-live",
+        _mutate_write(
+            "docs/archive.md",
+            "---\nkind: reference\n---\n\n# Archive\n\n"
+            "| ID | Title | Why | Replaced by |\n|---|---|---|---|\n"
+            "| REQ-FOUND-001 | Environment boundary | withdrawn | nothing |\n",
+        ),
+        _finding_check("archive", "still has a record in the map"),
+    ),
     SelftestCase(
         "descriptor-version-pin",
         _mutate_edit(
@@ -4660,13 +5060,14 @@ def run_selftest(root: Path) -> int:
 # Command line
 # ---------------------------------------------------------------------------
 
-COMMANDS = ("check", "generate", "context", "selftest")
+COMMANDS = ("check", "generate", "context", "rules-diff", "selftest")
 
-USAGE = """usage: sdd-check [check|generate|context|selftest] [options]
+USAGE = """usage: sdd-check [check|generate|context|rules-diff|selftest] [options]
 
   check [--root DIR] [--only fam[,fam]] [--changelog-all] [--changed-since REF [--new-only]]
   generate [--root DIR] [--verify]
   context <REQ> [--root DIR]
+  rules-diff <REF> [--root DIR]
   selftest [--root DIR]
   --version
 
@@ -4776,6 +5177,11 @@ def main(argv=None) -> int:
             print("sdd-check: context takes exactly one requirement id")
             return 2
         return run_context(root, positional[0])
+    if command == "rules-diff":
+        if len(positional) != 1:
+            print("sdd-check: rules-diff takes exactly one ref")
+            return 2
+        return run_rules_diff(root, positional[0])
     if command == "selftest":
         return run_selftest(root)
     if positional:
