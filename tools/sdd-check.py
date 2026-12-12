@@ -2529,7 +2529,7 @@ def check_one_home(ctx: Context, report: "Report") -> None:
 CITATION_CHAIN = 3
 _ADR_TOKEN = r"ADR-\d+"
 #: A section citation: ``§7.2``, or a document's short name and its section, ``SPEC-CONF §7.2``.
-_SECTION_TOKEN = r"(?:[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*\s)?§\s?\d+(?:\.\d+)*"
+_SECTION_TOKEN = r"(?:[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\s)?§\s?\d+(?:\.\d+)*"
 _PAREN_GROUP_RE = re.compile(r"\(([^()]*)\)")
 _IMPLEMENTS_RE = re.compile(r"^\s*(?:[-*+]\s+)?\*\*Implements:\*\*")
 
@@ -2558,6 +2558,7 @@ def _citation_paragraphs(text: str) -> List[List[Tuple[int, str]]]:
     """
     out: List[List[Tuple[int, str]]] = []
     current: List[Tuple[int, str]] = []
+    rows = {lineno for lineno, _, _ in table_rows(text)}
 
     def flush():
         if current:
@@ -2572,11 +2573,12 @@ def _citation_paragraphs(text: str) -> List[List[Tuple[int, str]]]:
         if _IMPLEMENTS_RE.match(stripped):
             flush()
             continue
-        if _LIST_ITEM_RE.match(stripped) or stripped.startswith("|"):
+        row = lineno in rows
+        if _LIST_ITEM_RE.match(stripped) or row:
             flush()
         visible = _REFERENCE_LINK_RE.sub(r"\1", _INLINE_LINK_RE.sub(r"\1", stripped))
         current.append((lineno, visible))
-        if stripped.startswith("|"):
+        if row:
             flush()
     flush()
     return out
@@ -2604,16 +2606,22 @@ def check_citations(ctx: Context, report: "Report") -> None:
                     counts[key] += 1
                     if counts[key] == 2:
                         second[key] = lineno
-                for group in _PAREN_GROUP_RE.findall(line):
-                    cited = pattern.findall(group)
-                    if len(cited) >= CITATION_CHAIN:
-                        report.add(
-                            "citations",
-                            level,
-                            "%s:%d" % (rel, lineno),
-                            "%d citations in one parenthesis (%s); keep the one the sentence rests on"
-                            % (len(cited), ", ".join(_citation_key(c) for c in cited)),
-                        )
+            # A parenthesis may wrap: read the paragraph joined, and anchor on the line it opens on.
+            joined, starts = "", []
+            for lineno, line in paragraph:
+                starts.append((len(joined), lineno))
+                joined += line + " "
+            for group in _PAREN_GROUP_RE.finditer(joined):
+                cited = pattern.findall(group.group(1))
+                if len(cited) >= CITATION_CHAIN:
+                    opened = max(lineno for offset, lineno in starts if offset <= group.start())
+                    report.add(
+                        "citations",
+                        level,
+                        "%s:%d" % (rel, opened),
+                        "%d citations in one parenthesis (%s); keep the one the sentence rests on"
+                        % (len(cited), ", ".join(_citation_key(c) for c in cited)),
+                    )
             for key, lineno in second.items():
                 report.add(
                     "citations",
@@ -4466,11 +4474,17 @@ def run_context(root: Path, requirement: str) -> int:
 # rules-diff — what a rewrite did to the binding content, section by section
 # ---------------------------------------------------------------------------
 
-#: The kinds whose text a reader builds and tests against: a tidy pass must keep their content.
-RULES_DIFF_KINDS = ("specification", "requirement")
+#: The kinds a tidy pass rewrites, whose content it must keep: what a reader builds and tests against,
+#: and the decisions and the constitution that bind it.
+RULES_DIFF_KINDS = ("specification", "requirement", "adr", "constitution")
 #: A number in prose: a status, a limit, a version. Not part of an identifier, a date or a word.
-_NUMBER_RE = re.compile(r"(?<![\w.§-])\d+(?:\.\d+)*(?![\w-])")
+_NUMBER_RE = re.compile(r"(?<![\w.,§-])\d+(?:[.,]\d+)*(?![\w-]|[.,]\d)")
 _SECTION_NUMBER_RE = re.compile(r"§\s?\d+(?:\.\d+)*")
+#: A keyword with any whitespace inside it, so a ``MUST NOT`` a line break splits is one keyword.
+_KEYWORD_SPAN_RE = re.compile(
+    r"\b(MUST\s+NOT|MUST|SHALL\s+NOT|SHALL|SHOULD\s+NOT|SHOULD|REQUIRED|RECOMMENDED|MAY|OPTIONAL)\b"
+)
+_THEMATIC_BREAK_RE = re.compile(r"^(?:[-*_]\s*){3,}$")
 _RULE_AXES = ("keywords", "items", "code", "numbers")
 
 
@@ -4479,49 +4493,66 @@ def rule_content(text: str, desc: "Descriptor") -> Dict[str, Dict[str, "collecti
     under a keyword sentence, an acceptance criterion), the code spans and the numbers, each
     counted.
 
-    A section is keyed by the section number its heading carries (``§7.2``), so a reworded
-    title keeps its key; a heading with none is keyed under the last numbered one. Text above
-    the first heading is ``(top)``. Citations and link targets are not numbers here: a tidy
-    pass drops redundant citations on purpose. Generated blocks are left out.
+    A section is keyed by the section number its heading opens with (``§7.2``), so a reworded
+    title keeps its key; a heading without one is keyed under the last numbered one. Text above
+    the first heading is ``(top)``. Keywords, code spans and numbers are read over each
+    paragraph joined, so a ``MUST NOT`` or a code span a line break splits still counts once.
+    Citations and link targets are not numbers here: a tidy pass drops redundant citations on
+    purpose. Generated blocks are left out.
     """
     citation = _citation_re(desc)
     generated = [(start, end) for _, start, end in generated_blocks(text)]
-    raw = dict(_content_lines(text, False))
     sections: Dict[str, Dict[str, collections.Counter]] = {}
-    key, numbered = "(top)", ""
+    state = {"key": "(top)", "numbered": "", "lines": []}
 
     def bucket(name: str) -> Dict[str, collections.Counter]:
         return sections.setdefault(name, {axis: collections.Counter() for axis in _RULE_AXES})
 
-    for lineno, line in strip_noncontent(text):
+    def flush():
+        if not state["lines"]:
+            return
+        joined = " ".join(state["lines"])
+        state["lines"] = []
+        found = bucket(state["key"])
+        found["code"].update(m.group(2).strip() for m in _CODE_SPAN_RE.finditer(joined))
+        prose = _CODE_SPAN_RE.sub(" ", joined)
+        found["keywords"].update(re.sub(r"\s+", " ", k) for k in _KEYWORD_SPAN_RE.findall(prose))
+        prose = _REFERENCE_LINK_RE.sub(r"\1", _INLINE_LINK_RE.sub(r"\1", prose))
+        found["numbers"].update(_NUMBER_RE.findall(citation.sub(" ", prose)))
+
+    for lineno, line in _content_lines(text, False):
         if any(start <= lineno <= end for start, end in generated):
             continue
         stripped = line.strip()
         heading = _HEADING_RE.match(stripped)
+        if heading or not stripped or _THEMATIC_BREAK_RE.match(stripped):
+            flush()
         if heading:
             title = heading.group(2).strip().rstrip("#").strip()
-            number = _SECTION_NUMBER_RE.search(title)
+            number = _SECTION_NUMBER_RE.match(title)
             if number:
-                numbered = key = re.sub(r"\s", "", number.group(0))
+                state["numbered"] = state["key"] = re.sub(r"\s", "", number.group(0))
             else:
-                key = "%s › %s" % (numbered, title) if numbered else title
-            bucket(key)
+                # A citation in the title is not part of its name: dropping one keeps the key.
+                name = re.sub(r"\(\s*[,;\s]*\)", "", citation.sub("", title))
+                name = re.sub(r"\s+", " ", name).strip(" -—–:")
+                numbered = state["numbered"]
+                state["key"] = "%s › %s" % (numbered, name) if numbered else name
+            bucket(state["key"])
             continue
-        if not stripped:
+        if not stripped or _THEMATIC_BREAK_RE.match(stripped):
             continue
-        found = bucket(key)
-        found["keywords"].update(KEYWORD_RE.findall(line))
         if _LIST_ITEM_RE.match(stripped):
-            found["items"]["list items"] += 1
-        found["code"].update(m.group(2).strip() for m in _CODE_SPAN_RE.finditer(raw.get(lineno, "")))
-        prose = _LIST_ITEM_RE.sub("", stripped, 1)
-        prose = _REFERENCE_LINK_RE.sub(r"\1", _INLINE_LINK_RE.sub(r"\1", prose))
-        found["numbers"].update(_NUMBER_RE.findall(citation.sub(" ", prose)))
+            flush()
+            bucket(state["key"])["items"]["list items"] += 1
+            stripped = _LIST_ITEM_RE.sub("", stripped, 1)
+        state["lines"].append(stripped)
+    flush()
     return sections
 
 
 def _rule_documents(root: Path) -> Tuple[Optional[Dict[str, Dict[str, Dict[str, "collections.Counter"]]]], Optional[str]]:
-    """``(content per document, None)`` for every requirement and specification under ``root``,
+    """``(content per document, None)`` for every document of a :data:`RULES_DIFF_KINDS` kind under ``root``,
     or ``(None, message)`` when its descriptor does not load."""
     desc, message = _load_descriptor(root)
     if message:

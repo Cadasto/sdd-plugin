@@ -3701,7 +3701,21 @@ class TestCitationsFamily(BaselineCase):
 
     def test_an_implements_line_and_a_heading_are_not_counted(self):
         self.edit(SPEC_REL, "**Implements:** REQ-FOUND-001", "**Implements:** REQ-FOUND-001, REQ-FOUND-001")
+        self.cite(REFUSE_LINE + "\n\n## §2 — ADR-0007 and ADR-0007 (REQ-FOUND-001, ADR-0007, ADR-0008)\n\nText.")
         self.assert_clean(self.run_only("citations"))
+
+    def test_a_chain_wrapped_across_lines_is_found_where_it_opens(self):
+        self.cite(REFUSE_LINE[:-1] + " (REQ-FOUND-001, ADR-0007,\nSPEC-ENV §1) here.")
+        finding = self.assert_finding(self.run_only("citations"), "3 citations in one parenthesis", level="WARN")
+        self.assertEqual("%s:%d" % (SPEC_REL, self.line_of(SPEC_REL, "(REQ-FOUND-001, ADR-0007,")), finding.anchor)
+
+    def test_a_table_without_leading_pipes_is_a_row_per_paragraph(self):
+        self.cite(REFUSE_LINE + "\n\nA | B\n--|--\nADR-0007 | x\nADR-0007 | y")
+        self.assert_clean(self.run_only("citations"))
+
+    def test_a_capitalised_word_before_a_section_sign_is_no_document_name(self):
+        self.cite(REFUSE_LINE[:-1] + " under §2, as A §2 says.")
+        self.assert_finding(self.run_only("citations"), "§2 is cited 2 times", level="WARN")
 
     def test_a_link_to_a_file_named_for_the_identifier_is_one_citation(self):
         self.cite(REFUSE_LINE[:-1] + " ([REQ-FOUND-001](../requirements/REQ-FOUND-001.md)).")
@@ -3878,6 +3892,45 @@ class TestRulesDiff(GitCase):
         code, out = self.diff()
         self.assertEqual(1, code, out)
         self.assertIn("  Acceptance criteria: list items 2 → 1", out)
+
+    def test_an_adr_is_compared_and_a_removed_one_is_named(self):
+        self.write("docs/adr/0007-read-the-environment.md", ADR_0007 + "\nThe service reads `ENV_FILE` first.\n")
+        self.commit("an adr")
+        self.git("branch", "-f", "base")
+        (self.tmp / "docs/adr/0007-read-the-environment.md").unlink()
+        code, out = self.diff()
+        self.assertEqual(1, code, out)
+        self.assertIn("docs/adr/0007-read-the-environment.md (file gone)", out)
+        self.assertIn("code − `ENV_FILE`", out)
+
+    def test_a_not_lost_across_a_line_break_is_named(self):
+        self.edit(SPEC_REL, "A name MUST NOT exceed", "A name MUST\nNOT exceed")
+        self.commit("split keyword")
+        self.git("branch", "-f", "base")
+        self.edit(SPEC_REL, "A name MUST\nNOT exceed", "A name MUST exceed")
+        code, out = self.diff()
+        self.assertEqual(1, code, out)
+        self.assertIn("MUST 0 → 1; MUST NOT 1 → 0", out)
+
+    def test_a_reflowed_sentence_is_no_change(self):
+        self.edit(SPEC_REL, "A name MUST NOT exceed 64 bytes in `NAME_MAX`", "A name MUST\nNOT exceed 64\nbytes in `NAME_MAX`")
+        code, out = self.diff()
+        self.assertEqual(0, code, out)
+
+    def test_a_section_sign_late_in_a_heading_is_not_its_key(self):
+        self.edit(SPEC_REL, "## §2 — Limits", "## §2 — Limits\n\n### Name tier (§1)")
+        self.commit("sub-heading")
+        self.git("branch", "-f", "base")
+        self.edit(SPEC_REL, "### Name tier (§1)", "### Name tier")
+        code, out = self.diff()
+        self.assertEqual(0, code, out)
+
+    def test_numbers_are_read_whole(self):
+        content = sdd_check.rule_content(
+            "# T\n\nA 3.5x limit of 1,000 rows in v2, on 2026-01-02.\n\n* * *\n", sdd_check.Descriptor(self.tmp, {})
+        )["T"]
+        self.assertEqual({"1,000": 1}, dict(content["numbers"]))
+        self.assertEqual({}, dict(content["items"]))
 
     def test_a_guide_is_not_compared(self):
         self.edit("docs/development-process.md", "Write the specification first", "You MUST write the spec first")
