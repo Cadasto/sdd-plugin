@@ -2,6 +2,12 @@
 
 This page is for maintainers of a repository scaffolded by an earlier version of the plugin. It lists, per release, what changed for an existing repository and the steps to bring it up to date, by `/sdd-scaffold --upgrade` or by hand. A repository that has never been scaffolded starts from the [quick start](quick-start.md) instead.
 
+## From 0.23.0 to 0.23.1
+
+Nothing to do. `sdd-pr start` leaves a `none` code-index line out of the review brief, and a
+code-index command may start with `<worktree>`. The vendored gate keeps passing; run
+`/sdd-scaffold --upgrade` to clear the session banner's version mismatch note.
+
 ## From 0.22.x to 0.23.0
 
 Nothing has to change. To have workers and reviewers ask your code index directly, write the

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-12
+
+Two edge cases of the code-index line. Only `sdd-pr` changed; the vendored gate carries the new version line only, so re-vendoring it is optional.
+
 ### Fixed
 - Tools: `sdd-pr start` leaves the code-index line out of the review brief when the repository's line says `none`, instead of telling reviewers to ask `none`.
 - Tools: a code-index command that starts with the checkout (`<worktree>/bin/…`) is read as a command, not as the unfilled placeholder.
