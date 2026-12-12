@@ -2067,6 +2067,8 @@ def cmd_start(session: Session, args) -> int:
                     if related else "")
     # The repository's code index, as the worker brief carries it: reviewers get no worker brief.
     index = code_index(session.root, root)
+    if re.match(r"none\b", index.strip("`").strip(), re.IGNORECASE):
+        index = ""  # the repository has none: there is nothing for a reviewer to ask
     index_line = ("- **Code index:** %s: ask it where a symbol is defined, used, implemented or called before you "
                   "read files; `grep` is for literals and prose.\n" % index if index else "")
     here = os.path.dirname(os.path.abspath(__file__))
@@ -3493,8 +3495,8 @@ def code_index(root: str, checkout: Optional[str] = None) -> str:
     value = " ".join(part for part in found if part)
     name = re.match(r"`[^`]+`", value)
     value = name.group(0) if name else value  # the name, not the template's guidance after it
-    if value.strip("`").startswith("<"):
-        return ""
+    if value.strip("`").startswith("<") and not INDEX_CHECKOUT_RE.match(value.strip("`")):
+        return ""  # still the placeholder; a command may start with the checkout
     return INDEX_CHECKOUT_RE.sub(lambda _: shlex.quote(checkout), value) if checkout else value
 
 

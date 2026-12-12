@@ -1733,6 +1733,14 @@ class TestBrief(RepoCase):
                                                                encoding="utf-8")
             self.assertEqual("`symq -C '/a b' def|refs|callers <Name>`", sdd_pr.code_index(str(self.root), "/a b"))
 
+    def test_a_command_may_start_with_the_checkout(self):
+        # A script kept in the repository is named from the checkout: not the template's placeholder.
+        (self.root / "docs").mkdir(exist_ok=True)
+        (self.root / "docs" / "ai-workflow.md").write_text(
+            self.COMMAND.replace("symq -C <worktree>", "<worktree>/bin/symq"), encoding="utf-8")
+        self.assertEqual("`<worktree>/bin/symq def|refs|callers <Name>`", sdd_pr.code_index(str(self.root)))
+        self.assertEqual("`'/a b'/bin/symq def|refs|callers <Name>`", sdd_pr.code_index(str(self.root), "/a b"))
+
     def test_start_puts_the_code_index_in_the_review_brief(self):
         # Reviewers get no worker brief: the review brief carries the same command, for this checkout.
         self.descriptor(forge="none", extra="  agents:\n    reviewers: [lang:reviewer]\n")
@@ -1752,6 +1760,19 @@ class TestBrief(RepoCase):
         brief = (self.root / ".sdd" / "review" / HEAD[:7] / "brief.md").read_text(encoding="utf-8")
         self.assertNotIn("Code index", brief)
         self.assertIn("- **Range** ", brief)
+
+    def test_start_names_no_code_index_when_the_line_says_none(self):
+        # Older scaffolds wrote `none` when there was no index tool: no reviewer is told to ask it.
+        self.descriptor(forge="none", extra="  agents:\n    reviewers: [lang:reviewer]\n")
+        (self.root / "docs").mkdir(exist_ok=True)
+        self.use(git_routes(names="a.go\n", diff="DIFF"))
+        for line in ("`none`. Workers and reviewers ask it first.", "None. Workers and reviewers ask it first."):
+            (self.root / "docs" / "ai-workflow.md").write_text(
+                "## Orchestration\n\n- **Code index:** %s\n" % line, encoding="utf-8")
+            code, out, err = self.run_main("start", "--agent", "claude-opus-5-5", "--lane", "full")
+            self.assertEqual(0, code, err)
+            brief = (self.root / ".sdd" / "review" / HEAD[:7] / "brief.md").read_text(encoding="utf-8")
+            self.assertNotIn("Code index", brief, line)
 
     def test_a_mechanical_task_inherits_the_worker_model_and_one_skill_reads_as_a_list(self):
         self.descriptor(forge="none", extra="  agents:\n    worker_model: opus\n    worker_skills: lang:router\n")

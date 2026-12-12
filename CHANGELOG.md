@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- Tools: `sdd-pr start` leaves the code-index line out of the review brief when the repository's line says `none`, instead of telling reviewers to ask `none`.
+- Tools: a code-index command that starts with the checkout (`<worktree>/bin/…`) is read as a command, not as the unfilled placeholder.
+
 ## [0.23.0] - 2026-12-12
 
 The code index reaches every agent as a command it can run. The `Code index` line of `docs/ai-workflow.md` may name the command with `<worktree>` in it; `sdd-pr brief` fills in the worktree's path and `sdd-pr start` puts the same line in the review brief. A line that names only a tool works as before. The vendored gate carries the new version line only, so re-vendoring it is optional. Moving a repository from 0.22.x is described in `docs/upgrading.md`.
