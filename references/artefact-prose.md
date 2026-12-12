@@ -15,8 +15,8 @@ The single-canonical-home rule ([sdd-methodology.md](sdd-methodology.md) §5) ap
 | **Review thread** | One finding on the line it concerns: severity, one sentence, evidence, fix ([review.md](review.md)) | Essays; instances outside the range | `SPEC §` |
 | **Thread reply** | `fixed in <sha>` or `declined: <reason>`, one line | A re-description of the fix (it's in the diff) | the commit SHA |
 
-Two rules on that table are enforced by the shared gate ([sdd-check.md](sdd-check.md)) — the `changelog`
-and `one-home` families — and are written here so the tool and the reviewer apply the same rule:
+Three rules are enforced by the shared gate ([sdd-check.md](sdd-check.md)), by the `changelog`,
+`one-home` and `citations` families, and are written here so the tool and the reviewer apply the same rule:
 
 - **Changelog bullet.** One sentence, at most about 35 words, leading with the subsystem, no API
   inventory, no rationale. Rationale belongs in the commit body or the ADR.
@@ -24,6 +24,9 @@ and `one-home` families — and are written here so the tool and the reviewer ap
   `docs/specifications/**`, and RFC-2119 keywords do not appear outside that tree. A requirement or an ADR
   cites the anchor instead of repeating the sentence. A consolidation that changes a `MUST`'s
   force while moving it is not a move — it is an amendment, and is reviewed as one.
+- **One citation per source.** In a requirement, specification or ADR, a paragraph cites an identifier
+  once, at the sentence that rests on it. Three or more in one parenthesis are a reading list, not a
+  citation: keep the one the sentence rests on. An archived identifier is not cited; cite its successor.
 
 ## Prose register
 

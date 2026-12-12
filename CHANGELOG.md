@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Skills: `/sdd-scaffold --tidy` archives retired requirements and withdrawn ADRs, cuts repeated citations and compacts the normative documents.
+- Tools: `sdd-check` gains the `archive` family, which keeps an archived identifier out of the live tree.
+- Tools: `sdd-check` gains the `citations` family, which warns on an identifier cited twice in a paragraph or chained in one parenthesis.
+- Tools: `sdd-check rules-diff <ref>` lists each normative section's keywords, list items, code spans and numbers changed since the merge base.
+- Agents: `sdd-doc-reviewer` gains a tidy mode that checks one tidy commit for a rule lost or weakened.
+- Templates: `archive.md`, the archive page, and `paths.archive` with the two new families in `sdd.yaml`.
+
+### Changed
+- References: a superseded or deprecated ADR and a retired requirement move to the archive page at the next tidy pass, keeping their identifiers reserved.
+
 ## [0.23.1] - 2026-12-12
 
 Two edge cases of the code-index line. Only `sdd-pr` changed; the vendored gate carries the new version line only, so re-vendoring it is optional.

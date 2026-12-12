@@ -11,6 +11,7 @@ Nothing installs an `sdd-check` executable. Throughout this document `sdd-check 
 | `check` | Run the families. This is the default when no command is given. |
 | `generate [--verify]` | Rewrite every generated block, and the generated frontmatter lines, from the map. `--verify` reports what would change and writes nothing. |
 | `context <REQ>` | Print one requirement's context bundle — the index row, the traceability record, the canonical spec section, and any open strands ([sdd-methodology.md](sdd-methodology.md) §10). |
+| `rules-diff <ref>` | Compare each requirement, specification, ADR and constitution section with the merge base of `<ref>` and HEAD: its keywords, list items, code spans and numbers ([§ rules-diff](#rules-diff)). Exit 0 when none changed, 1 when one did. |
 | `selftest` | Run the tool against the fixtures it carries. |
 | `--version` | Print the tool's own version. |
 
@@ -32,7 +33,7 @@ command that does not take it exits 2 with a message naming the flag and the com
 | `1` | Ran; at least one error. |
 | `2` | Could not configure itself, so nothing ran. |
 
-Exit 2 has exactly five causes, and nothing else produces it:
+Exit 2 has exactly six causes, and nothing else produces it:
 
 1. **The descriptor** is missing, cannot be parsed, has the wrong shape, or names a path that is absolute
    or escapes the repository.
@@ -43,6 +44,9 @@ Exit 2 has exactly five causes, and nothing else produces it:
    off family. The tool verified nothing, which is a configuration failure rather than a clean pass.
 5. **Python is older than 3.11.** The tool reads nothing and prints one line naming the interpreter:
    `sdd-check needs Python 3.11 or newer; this is Python <version> (<path>).`
+6. **A ref with no merge base.** `check --changed-since <ref>` or `rules-diff <ref>` names a ref that
+   has no merge base with HEAD git can find here, or `rules-diff`'s merge base has no descriptor that
+   loads.
 
 A command-line error prints one line naming the problem. For a descriptor failure the report is the first
 line followed by `sdd-check: FAILED — <message>`, where the message names the file and the line, with no
@@ -102,7 +106,7 @@ link exclusions: …
 
 ## Families
 
-Twelve families. Each one has a default severity, which a repository overrides per family in
+Fourteen families. Each one has a default severity, which a repository overrides per family in
 `check.families` (`error` · `warn` · `off`). A family that is `off`, or that is left out by `--only`, is
 skipped and named in the summary. No family reads a git-ignored file or a document marked `kind: plan`, so a
 plan or a scratch note is never a document: the report counts the plans it left alone
@@ -111,7 +115,7 @@ and `links` fails a durable document that links to one ([sdd-methodology.md](sdd
 [sdd-methodology.md](sdd-methodology.md).
 
 **Profiles.** `profile: formal` runs every family. `profile: informative` (§1a) runs `descriptor`,
-`doc-kinds`, `links`, `changelog` and `generated` only, whatever `check.families` says; the other seven are
+`doc-kinds`, `links`, `archive`, `changelog` and `generated` only, whatever `check.families` says; the other eight are
 listed under `skipped:` with the reason `profile informative`. On that profile the traceability map,
 `paths.requirements`, `paths.specifications` and `paths.adr` are optional, an absent map is no records
 rather than an error, and `constitution` joins `doc_kinds`.
@@ -142,7 +146,7 @@ Default severity `error`. Enforces §5 (the index links and never duplicates) an
 
 ### tree-to-map
 
-- `tree-to-map` — under `check.code_roots` (default: the repository minus `docs/`, `.git/`, `vendor/`, `node_modules/`, every `paths.*`, the map at `traceability`, and the vendored gate at `check.script`, which is an artefact this repository carries rather than code it wrote), every token matching the repository's `REQ` pattern names a record (else error `unknown identifier cited`); a test file (a `check.test_globs` match) citing a `REQ` whose record lists no `tests` → warn. Files are those git tracks or does not ignore; without git, the whole tree. When roots are configured and none exists, the family is skipped with that reason and is not counted as run.
+- `tree-to-map` — under `check.code_roots` (default: the repository minus `docs/`, `.git/`, `vendor/`, `node_modules/`, every `paths.*`, the map at `traceability`, and the vendored gate at `check.script`, which is an artefact this repository carries rather than code it wrote), every token matching the repository's `REQ` pattern names a record (else error `unknown identifier cited`, or `cites <id>, which is archived` when the archive page lists it); a test file (a `check.test_globs` match) citing a `REQ` whose record lists no `tests` → warn. Files are those git tracks or does not ignore; without git, the whole tree. When roots are configured and none exists, the family is skipped with that reason and is not counted as run.
 
 Default severity `warn`. Enforces §5 (a published id is never invented or reused) and §8 (the chain runs both ways).
 
@@ -167,12 +171,38 @@ Enforces §4 (keyword discipline), §3 (the zones) and §6 (a retired requiremen
 Default severity `error`. Enforces §5 (the single canonical home), §11 (duplicated normative prose) and
 [artefact-prose.md](artefact-prose.md).
 
+### citations
+
+- `citations` — in every `requirement`, `specification` and `adr` document, outside code, headings and
+  `**Implements:**` lines: an identifier cited twice or more in one paragraph → warn, anchored on the
+  second citation; three or more citations inside one pair of parentheses → warn. A citation is a token
+  of the repository's `REQ` pattern, an `ADR-NNNN`, or a section, `§7.2` or `SPEC-NAME §7.2` (`§ 7` reads
+  as `§7`). A blank line, a heading, a list item and a table row each end a paragraph; a link counts
+  once, by the text a reader sees, never by its target. Files with the waiver are skipped and counted.
+
+Default severity `warn`. Enforces the citation rule in [artefact-prose.md](artefact-prose.md) and §5 (one
+home: a rule is cited where it is used, not re-cited around it).
+
 ### links
 
 - `links` — in every `*.md` under `docs/`, `AGENTS.md`, `README.md`, and any `paths.*` outside `docs/`: every inline link `](target)` and reference definition `[label]: target` whose target has no scheme (`http:`, `https:`, `mailto:`, `ftp:`, `tel:`, `data:`, `//`) resolves: a host-absolute path is an error; a relative path that walks outside the repository root (`../` past the top) is an error, distinct from a host-absolute path; the path exists relative to the file (error); a target git ignores and does not track, which no clean checkout has, is an error; and a `#fragment` on a `.md` target (or a bare `#fragment`) resolves to a heading slug or explicit anchor in that file (error). Fenced code, inline code and frontmatter are skipped. `check.links.exclude` globs are honoured and printed.
 
 Default severity `error`. Enforces §8 — the chain is made of links, and a link that nothing resolves rots
 silently.
+
+### archive
+
+- `archive` — the archive page (`paths.archive`, default `docs/archive.md`) lists each archived
+  identifier as the `REQ` or `ADR-NNNN` id in the first cell of a table row. The page declares
+  `kind: reference` (error); an id listed twice → error; an archived requirement that still has a record
+  in the map → error; an archived ADR whose decision record (an `ADR-…` or `NNNN-…` file under
+  `paths.adr`, by its `id:` or its file name) still exists → error; a `requirement`, `specification` or
+  `adr` document citing an archived id outside code → warn `cites <id>, which is archived`. No archive
+  page: the family is skipped with that reason. A `paths.archive` that names a directory is a
+  `descriptor` error.
+
+Default severity `error`. Enforces §6 (the archive) and §5 (an archived id stays reserved: a record or a
+decision record with its id is a reuse).
 
 ### changelog
 
@@ -207,8 +237,8 @@ example of this syntax: the comment waives whatever file holds it, fenced or not
 demonstrating the pattern with a real name waives itself for that family. Use the `<family>` placeholder
 shown above, even in prose that walks through the syntax.
 
-The waiver covers that file and only the families it names. Five families honour a waiver — `doc-kinds`,
-`rfc2119`, `one-home`, `links` and `changelog`; a waiver naming any other family has no effect. Every
+The waiver covers that file and only the families it names. Six families honour a waiver — `doc-kinds`,
+`rfc2119`, `one-home`, `citations`, `links` and `changelog`; a waiver naming any other family has no effect. Every
 honoured waiver is counted in the summary, so a repository can see how many it carries and whether the
 number is going down.
 
@@ -270,6 +300,31 @@ same `refused — …` lines a writing run would, and exits 1 when any block wou
 exists. When no generated block is found
 anywhere it prints `sdd-check: no generated blocks found` and exits 0. The `generated` family makes the
 same comparison during `check`, so a hand edit between the markers fails the gate.
+
+## rules-diff
+
+`sdd-check rules-diff <ref>` is the tidy pass's check that a rewrite kept its rules
+([scaffold-tidy.md](scaffold-tidy.md)). It reads every `requirement`, `specification`, `adr` and `constitution`
+document in the working tree and in an export of the merge base of `<ref>` and HEAD, and counts, per section, four
+things a rewrite must keep: the RFC-2119 keywords, the list items, the code spans and the numbers in prose.
+A section is keyed by the `§N` its heading carries, so a reworded title keeps its key; a heading without
+one is keyed under the last numbered heading above it, and the text above the first heading is `(top)`.
+Citations, link targets and generated blocks are left out, since a tidy pass changes them on purpose.
+
+The report names each document with a changed section, then one indented line per section:
+
+```
+docs/specifications/api.md
+  §4.2: MUST 3 → 2; list items 5 → 4; code − `If-Match`; number − 412
+  §4.3 (section new): MUST 0 → 1; code + `If-Match`
+```
+
+A document's heading line adds `(file gone)` or `(file new)`, or `(totals unchanged: content moved between
+sections)` when only the place of its content changed. The last line is `sdd-check rules-diff: OK — …`
+(exit 0) or `sdd-check rules-diff: <n> sections in <m> files changed since <ref>` (exit 1). A line is a
+question for the reviewer, not a verdict: a number may go with a dropped example, a code span with a copy
+of the upstream text. It does not read the code, and it compares counts, not meaning: a `MUST` kept on a
+weaker sentence is for the reviewer.
 
 ## Vendoring and the version pin
 

@@ -25,6 +25,7 @@ sdd:
     requirements: docs/requirements
     specifications: docs/specifications
     adr: docs/adr
+    archive: docs/archive.md             # retired REQs and withdrawn ADRs, one row each (methodology §6)
     constitution: docs/architecture.md   # informative profile only
 
   traceability: docs/specifications/traceability.yaml
@@ -76,7 +77,9 @@ sdd:
       doc-kinds: warn
       rfc2119: warn                # the per-kind table in sdd-check.md still errors for requirement/adr/reference
       one-home: error
+      citations: warn
       links: error
+      archive: error
       changelog: warn
       generated: error
       draft-reason: off
@@ -110,6 +113,7 @@ sdd:
 | `default_mode` | The source-of-truth mode a specification has when its own frontmatter names none (methodology §7). |
 | `paths.*` | Where each document kind lives. Skills resolve all locations from here. |
 | `paths.constitution` | Informative profile: the one binding document (default `docs/architecture.md`). Ignored on formal. |
+| `paths.archive` | The archive page (default `docs/archive.md`): a `kind: reference` page with one table row per archived requirement or ADR, the id in the first cell ([sdd-methodology.md](sdd-methodology.md) §6). Optional: no page, nothing archived. Must name a file. |
 | `traceability` | Path to the traceability map. |
 | `build_entrypoint` / `ci_target` / `spec_check_target` | The build tool and the target names `/sdd-trace` and the delivery gates invoke. |
 | `use_probes` / `use_strands` | Toggle the optional `PROBE`/`STRAND` machinery. |

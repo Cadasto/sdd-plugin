@@ -2,6 +2,17 @@
 
 This page is for maintainers of a repository scaffolded by an earlier version of the plugin. It lists, per release, what changed for an existing repository and the steps to bring it up to date, by `/sdd-scaffold --upgrade` or by hand. A repository that has never been scaffolded starts from the [quick start](quick-start.md) instead.
 
+## From 0.23.1 to the next release
+
+1. **Re-vendor the gate.** Run `/sdd-scaffold --upgrade`: it copies the new gate over `check.script` and
+   adds `paths.archive`, `check.families.citations` and `check.families.archive` to the descriptor.
+2. **New warnings.** The `citations` family warns on an identifier cited twice in one paragraph and on a
+   chain of three or more in one parenthesis; a repository with many sees its warning count rise. Work
+   them with `/sdd-scaffold --tidy`, or set `citations: off` until then. The `archive` family is skipped
+   until an archive page exists.
+3. **Retired documents.** A retired requirement and a superseded or deprecated ADR stay where they are
+   until you run `/sdd-scaffold --tidy`, which moves them to `docs/archive.md`.
+
 ## From 0.23.0 to 0.23.1
 
 Nothing to do. `sdd-pr start` leaves a `none` code-index line out of the review brief, and a

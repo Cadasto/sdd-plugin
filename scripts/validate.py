@@ -351,8 +351,8 @@ SCAFFOLD_TREES = {
                "docs/specifications/traceability.yaml": "traceability.yaml"},
     "informative": {**_SCAFFOLD_BOTH, "docs/architecture.md": "constitution.md"},
 }
-# Templates the skills read from the plugin at dispatch or authoring time; the scaffold writes none.
-NOT_SCAFFOLDED = {"brief.md", "task-review.md", "gap-draft.md"}
+# Templates the skills read from the plugin at dispatch, authoring or tidy time; the scaffold writes none.
+NOT_SCAFFOLDED = {"brief.md", "task-review.md", "gap-draft.md", "archive.md"}
 
 
 def validate_template_links():
@@ -468,14 +468,15 @@ WORD_BUDGETS = {
     "skills/sdd-triage/SKILL.md": 1150,
     "skills/sdd-deliver/SKILL.md": 1617,
     "skills/sdd-close/SKILL.md": 920,
-    "skills/sdd-scaffold/SKILL.md": 999,
+    "skills/sdd-scaffold/SKILL.md": 1105,
+    "references/scaffold-tidy.md": 1100,
     "skills/sdd-specify/SKILL.md": 991,
     "skills/sdd-trace/SKILL.md": 430,
     "skills/sdd-intake/SKILL.md": 705,
-    "skills/spec-driven-development/SKILL.md": 692,
+    "skills/spec-driven-development/SKILL.md": 700,
     "references/review.md": 3250,
-    "references/artefact-prose.md": 800,
-    "agents/sdd-doc-reviewer.md": 1094,
+    "references/artefact-prose.md": 850,
+    "agents/sdd-doc-reviewer.md": 1265,
     "agents/sdd-spec-conformance-reviewer.md": 1015,
     "agents/sdd-traceability-auditor.md": 745,
     "agents/sdd-implementer.md": 1400,
