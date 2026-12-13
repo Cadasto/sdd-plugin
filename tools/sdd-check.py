@@ -4478,11 +4478,12 @@ class _Part:
     """One piece of a section that an outline lists and ``context`` prints on its own."""
 
     kind: str  # "section" (cited by its key), "heading" or "item" (cited by name)
-    name: str  # a section's key; a heading's or an item's name, markup dropped
+    name: str  # a section's key; a heading's or an item's name, markup and a trailing citation dropped
     label: str  # what the outline shows
     start: int  # its first line
     end: int  # the line after its last line of text
     depth: int = 0
+    full: str = ""  # a heading's or an item's name with its trailing citation, which still matches
 
 
 def _heading_keys(title: str, desc: "Descriptor") -> List[str]:
@@ -4508,6 +4509,20 @@ def _part_name(raw: str) -> str:
     trailing punctuation dropped."""
     plain = _CODE_SPAN_RE.sub(lambda m: m.group(2), raw).replace("*", "")
     return re.sub(r"\s+", " ", plain).strip().rstrip(".:;,!?").strip()
+
+
+#: A parenthesis closing a lead-in that holds a citation or a link: ``(ADR-0022)``, ``(§7.4)``,
+#: ``([ADR-0022](…))``. It is where the rule comes from, not part of the name prose cites.
+_TRAILING_CITATION_RE = re.compile(r"\s*\(((?:[^()]|\([^()]*\))*)\)$")
+_CITATION_INSIDE_RE = re.compile(r"\]\(|§\s?\d|\b(?:ADR|REQ)-[A-Z0-9-]*\d")
+
+
+def _short_name(name: str) -> str:
+    """A part's name without a trailing parenthesised citation or link."""
+    match = _TRAILING_CITATION_RE.search(name)
+    if match and _CITATION_INSIDE_RE.search(match.group(1)) and match.start() > 0:
+        return name[: match.start()].rstrip().rstrip(".:;,!?").strip()
+    return name
 
 
 def _part_key(name: str) -> str:
@@ -4572,7 +4587,8 @@ def _section_parts(
             held.append((lineno, span_end))
             parts.append(_Part("section", keys[0], title, lineno, _text_end(lines, lineno, span_end)))
         else:
-            parts.append(_Part("heading", _part_name(title), title, lineno, _text_end(lines, lineno, span_end)))
+            full = _part_name(title)
+            parts.append(_Part("heading", _short_name(full), title, lineno, _text_end(lines, lineno, span_end), full=full))
     leads: Dict[int, Tuple[int, bool, str]] = {}
     previous = content.get(start, "")
     for lineno in range(start + 1, end):
@@ -4584,8 +4600,9 @@ def _section_parts(
         previous = line
     for lineno, (_, _, raw_name) in leads.items():
         stop = _text_end(lines, lineno, _item_end(lines, content, leads, lineno, end))
-        name = _part_name(raw_name)
-        parts.append(_Part("item", name, "*%s*" % name, lineno, stop))
+        full = _part_name(raw_name)
+        name = _short_name(full)
+        parts.append(_Part("item", name, "*%s*" % name, lineno, stop, full=full))
     parts.sort(key=lambda part: part.start)
     for part in parts:
         part.depth = sum(
@@ -4687,10 +4704,10 @@ def section_context(
         return 0, "%s\n\n%s" % (where, body)
     wanted = _part_key(part)
     own = [p for p in _section_parts(text, ctx.desc, start, end) if p.kind != "section"]
-    hits = [p for p in own if _part_key(p.name) == wanted]
+    hits = [p for p in own if wanted in (_part_key(p.name), _part_key(p.full))]
     if not hits:
         deeper = _section_parts(text, ctx.desc, start, end, descend=True)
-        hits = [p for p in deeper if _part_key(p.name) == wanted]
+        hits = [p for p in deeper if wanted in (_part_key(p.name), _part_key(p.full))]
     cited = "%s %s" % (name, _cite(key))
     names = ", ".join(dict.fromkeys(p.name for p in own)) or "none"
     if not hits:

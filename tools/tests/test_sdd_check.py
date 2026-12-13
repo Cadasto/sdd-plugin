@@ -3695,6 +3695,10 @@ The engine refuses a query it cannot run.
 
 1. **Example.** A nested example with the same name.
 
+**Value ordering ([ADR-0022](../adr/0022-ordering.md)).** Values compare by type first.
+
+**Retry window (§2.1):** A retry waits one second.
+
 ## §2 — Paths
 
 The paths of the model.
@@ -3751,7 +3755,7 @@ class TestContextSection(BaselineCase):
         out = self.assert_runs(["context", "SPEC-CONF", "§1"])
         first = out.split("\n")[0]
         self.assertEqual("%s:%d-%d" % (CONF_REL, self.line_of(CONF_REL, "## §1"),
-                                       self.line_of(CONF_REL, "A nested example")), first)
+                                       self.line_of(CONF_REL, "A retry waits one second.")), first)
         self.assertIn("## §1 — Refusals", out)
         self.assertIn("**Refusal order.**", out)
         self.assertNotIn("## §2", out)
@@ -3804,6 +3808,25 @@ class TestContextSection(BaselineCase):
                 self.assertEqual(expected, self.assert_runs(argv))
         out = self.assert_runs(["context", "SPEC-CONF", "§1", "If-Match header"])
         self.assertIn("A write without it answers 428.", out)
+
+    def test_a_trailing_citation_is_not_part_of_an_item_name(self):
+        out = self.assert_runs(["context", "SPEC-CONF", "§1", "Value ordering"])
+        self.assertIn("Values compare by type first.", out)
+        self.assertIn("A retry waits one second.", self.assert_runs(["context", "SPEC-CONF", "§1", "Retry window"]))
+        # The whole lead-in, citation and all, still names the part.
+        self.assertEqual(out, self.assert_runs(
+            ["context", "SPEC-CONF", "§1", "Value ordering ([ADR-0022](../adr/0022-ordering.md))."]))
+        self.assertEqual(out, self.assert_runs(["context", "SPEC-CONF", "§1", "*Value ordering*"]))
+
+    def test_the_outline_shows_and_fetches_an_item_by_its_short_name(self):
+        self.edit(CONF_REL, "One example.", "One example. %s" % (FILLER * 2))
+        out = self.assert_runs(["context", "SPEC-CONF", "§1"])
+        self.assertIn("- *Value ordering* · ", out)
+        self.assertIn("sdd-check context SPEC-CONF §1 'Value ordering'", out)
+        self.assertIn("sdd-check context SPEC-CONF §1 'Retry window'", out)
+        self.assertNotIn("ADR-0022", out)
+        code, unknown = self.run_main(["context", "SPEC-CONF", "§1", "Nothing"])
+        self.assertIn("Value ordering, Retry window", unknown)
 
     def test_an_item_in_a_subsection_is_found_from_its_parent(self):
         out = self.assert_runs(["context", "SPEC-CONF", "§2", "Paths"])
