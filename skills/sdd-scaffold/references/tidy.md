@@ -47,10 +47,11 @@ generated block or a requirement's `status:` or `implementation:` line, and neve
    [sdd-methodology.md](../../../references/sdd-methodology.md) §6 *The archive* says, writing the page from
    [templates/archive.md](../../../references/templates/archive.md) when it is missing. Delete a requirement's record, detail
    file and section, and an ADR's file; `sdd-check generate` drops their index rows. A code comment citing
-   an archived requirement names its successor instead, or loses the id when nothing replaced it; a test
-   name carrying one is listed for the maintainer, never renamed unasked. `sdd-check rules-diff <base>`
-   then shows each archived document as gone, with the reason `archived`; any other line is a defect of
-   this step. `check` shows no `archive` finding and no new `links` error. Commit:
+   an archived requirement names its successor instead, or loses the id when nothing replaced it; a
+   released changelog section keeps its ids; a test name carrying one is listed for the maintainer, never
+   renamed unasked. `sdd-check rules-diff <base>` then shows each archived document as gone, with the
+   reason `archived`; any other line is a defect of this step. `check` shows no `archive` finding and no
+   new `links` error. Commit:
    `docs(archive): archive <n> retired requirements and <m> withdrawn ADRs`.
 
 4. **Cut and compact — one commit per document,** specifications first, then requirement detail files,
@@ -89,7 +90,7 @@ generated block or a requirement's `status:` or `implementation:` line, and neve
 - **One document per commit,** so a reviewer and `git revert` each see one document.
 - **Never in a delivery branch,** and never two tidy passes at once: the second rewrites the first's
   context.
-- **The archive answers one question,** where an id went. A skill, an agent brief or a context bundle that
-  reads it for a rule has found a defect: the rule belongs in a live §.
+- **The archive answers two questions,** where an id went and whether it is taken. Reading it for a
+  rule is a defect: the rule belongs in a live §.
 - **Informative profile:** step 3 for ADRs only, step 4 for the constitution and the ADRs; `citations`
   does not run there, so step 4 finds repeated citations by reading.

@@ -207,11 +207,12 @@ keyword, says what replaced it or why it was withdrawn. The gate reads that sect
 one archive page (`paths.archive`, default `docs/archive.md`, `kind: reference`): one table row each, with
 the id, the title, the date, why it went and what replaced it. The requirement leaves the map, its detail file and
 its section; the ADR's file is deleted; every inbound link and citation is pointed at the successor, or
-cut when nothing replaced it, never at the archive. The full text stays in git history. The row keeps the identifier reserved (§5), and nothing
-live cites it again: no record, no decision record, and no requirement, specification or ADR, which the
-`archive` family checks. Only a document already retired, superseded or deprecated is archived: a live
-one is retired first, by the rules above, in its own change. No skill, agent or context bundle reads the archive to decide anything; it
-answers only "where did this id go".
+cut when nothing replaced it, never at the archive. The full text stays in git history. The row keeps the identifier reserved (§5): a new requirement or
+ADR takes the next free one (`sdd-check next-id`), and a row is removed only when the archiving itself was
+a mistake. Nothing live cites it again: no record, no decision record, and no requirement, specification
+or ADR, which the `archive` family checks; a released section of the changelog is history and keeps it. Only a document already retired, superseded or deprecated is archived: a live
+one is retired first, by the rules above, in its own change. No skill, agent or context bundle reads the archive for a rule; it
+answers only "where did this id go" and "is this id taken".
 
 ## 7. Two source-of-truth modes
 

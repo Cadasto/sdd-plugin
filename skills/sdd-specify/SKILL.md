@@ -18,7 +18,7 @@ No descriptor: route to `/sdd-scaffold` and stop. Behaviour not yet explored: ex
 ## A · Requirement (`REQ-*`) — capture the capability
 
 1. Read `req_style`, `req_areas`, `req_gap`, `paths.requirements`.
-2. A capability an existing `REQ` holds is amended in its sentences, nothing beside them (methodology §3). Otherwise **assign the next identifier** without collision — `REQ-<AREA>[-<SUB>…]-NNN` (only `req_areas`, never `excluded_areas`) or flat-numeric at `req_gap` spacing — once acceptance criteria exist; an idea without them gets a `STRAND` or a design note (methodology §5).
+2. A capability an existing `REQ` holds is amended in its sentences, nothing beside them (methodology §3). Otherwise, once acceptance criteria exist, **assign the next identifier** with `sdd-check next-id <AREA>[-<SUB>…]` (`REQ` when flat-numeric), never one the archive page lists; an idea without them gets a `STRAND` or a design note (methodology §5).
 3. From [templates/requirement.md](../../references/templates/requirement.md): **observable, testable** acceptance criteria covering the **negative space** (what it must refuse or fail closed on), citing the `SPEC §` rather than restating it; **no implementation detail**. `draft` binds once merged (methodology §6). With a file-form `paths.requirements`, write no detail file ([traceability-schema.md § Profiles](../../references/traceability-schema.md#profiles)).
 4. Write a missing `SPEC §` first (§B), so `canonical` names a real anchor. Then add the record (`status: draft`, `implementation: proposed`) to `traceability.yaml` and run `sdd-check generate` (invocation and fallback: [sdd-check.md](../../references/sdd-check.md)); the index row and the detail file's status lines come from the record.
 5. **To retire one,** set the record's `status: deprecated` and `implementation: retired`, drop the evidence paths the change deletes, leave its heading in place with a one-line pointer (methodology §6), and run `sdd-check generate`.
@@ -33,7 +33,7 @@ No descriptor: route to `/sdd-scaffold` and stop. Behaviour not yet explored: ex
 
 ## C · ADR (`ADR-NNNN`) — record an irreversible decision
 
-1. First search the ADRs and specs for the topic: one that covers it is amended (methodology §3: rewritten to the current state, one `**Amended:**` line), not joined by a new ADR. Otherwise take the next sequential number (never reused) and name the file `NNNN-<slug>.md` or `ADR-NNNN-<slug>.md`, matching the existing records, from [templates/adr.md](../../references/templates/adr.md); it is `accepted` before code depends on it.
+1. First search the ADRs and specs for the topic: one that covers it is amended (methodology §3: rewritten to the current state, one `**Amended:**` line), not joined by a new ADR. Otherwise take `sdd-check next-id ADR` (never reused, archived included) and name the file `NNNN-<slug>.md` or `ADR-NNNN-<slug>.md`, matching the existing records, from [templates/adr.md](../../references/templates/adr.md); it is `accepted` before code depends on it.
 2. **One irreversible decision per ADR**; a choice cheap to reverse is not one. Context states the problem, not the option chosen; Decision cites the `SPEC §` instead of restating its mechanics; long flows and DDL stay in the specs.
 3. Cite the `STRAND` it resolves (close it with a backlink) and the `REQ`s it amends; run `sdd-check generate`.
 4. To withdraw an unaccepted ADR, delete the file and, by hand, its index row (`generate` keeps it); never reuse the number.

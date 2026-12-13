@@ -62,7 +62,7 @@ The **spec, document and traceability layer** and the **delivery pipeline on it*
 ### Tools (2)
 | Tool | Purpose |
 |------|---------|
-| `sdd-check` | The vendored drift gate (`check`, `generate`, `context`, `rules-diff`, `selftest`): the chain in both directions, the mechanical prose lints, every derived index from one source; reads the profile |
+| `sdd-check` | The vendored drift gate (`check`, `generate`, `context`, `next-id`, `rules-diff`, `selftest`): the chain in both directions, the mechanical prose lints, every derived index from one source; reads the profile |
 | `sdd-pr` | The findings file in the clone's git directory and its GitHub or Azure DevOps mirror: `add`, `flip`, `record`, `rename` (and `pull`, `post`, `resolve`) make every write; `status` prints `Mergeable` and `Next` (`--json` for a program); `board` every branch's findings at a glance; `start` a review pass's preparation in one call; `scope` the range a pass reads; `post` one comment per pass (who reviewed, the counts, its new lines that do not block) and a review only for the inline threads; `harvest` merged pull requests' leftovers and `flip --carry` this branch's to `docs/backlog.md`, or to `sdd:backlog` issues with `backlog: issues`; `guard` one guard-removal proof in a scratch worktree; `clean` the merged branch, its worktree and its findings file; `brief` a worker brief with the branch, worktree, worker skills and code index filled in; for headless runs, `ready` the delivery notes' ready line, `ask` and `questions` the maintainer's questions, `start --json` and `add --json` the review package and findings as data, `start --related` a change set's siblings; never the PR body |
 
 ### Hooks
