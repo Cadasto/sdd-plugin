@@ -1,7 +1,7 @@
 <!-- Template: the brief /sdd-deliver hands one sdd-implementer worker for one task.
      Filled and passed per dispatch; not committed. The brief is the worker's
      single source of requirements — exact values live here, never in the surrounding prose.
-     About 4k characters (/sdd-deliver step 4 says what goes in). -->
+     About 4k characters; each placeholder says what goes in. -->
 # Brief — <branch> · <task>
 
 **Task.** <what to build or change, in enough detail to act on with nothing else to read; from a plan, its task quoted verbatim>
