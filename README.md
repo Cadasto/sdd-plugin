@@ -1,7 +1,7 @@
 # SDD Plugin
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.23.1-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.24.0-blue)](CHANGELOG.md)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-plugin-D97757?logo=anthropic&logoColor=white)](https://claude.ai/code)
 [![Cursor](https://img.shields.io/badge/Cursor-plugin-000?logo=cursor&logoColor=white)](https://cursor.com)
 [![Keep a Changelog](https://img.shields.io/badge/Keep%20a%20Changelog-1.1.0-E05735)](CHANGELOG.md)
@@ -30,7 +30,9 @@ The plugin owns the spec, document, and traceability layer and the delivery pipe
 - **Requirements, specs, and decisions:** `/sdd-specify` writes the `REQ`, the RFC-2119 `SPEC §`, and the `ADR`, assigns stable identifiers, and wires the traceability map.
 - **Drift gate:** `sdd-check`, one vendored Python file, checks the chain `REQ → SPEC § → ADR → code → test` in both directions and fails the build on drift.
 - **Delivery pipeline:** `/sdd-deliver` takes one change from the dispatch gate through `sdd-implementer` workers and a first review pass to a pull request; your instruction outranks a spec sentence and the lane you name is final, so an agent names the sentence once, does the work and amends it in place in the same branch. `/sdd-close` closes the change out in that pull request and, after you merge it, removes the branch, its worktree and its findings file.
-- **A findings file per branch:** `/sdd-review` writes findings, each critical and important one with its evidence, into one file per branch in the clone's git directory, which every worktree, Claude, Cursor and you can all read; `sdd-pr` makes every change to it, so nobody edits it by hand. `sdd-pr` mirrors the critical and important ones to the pull request's inline threads on GitHub or Azure DevOps (a defect in code the change did not touch keeps its severity but blocks nothing: it goes in the pass's comment, above the suggestions, and the close-out carries it to the backlog unless fixed here), and tells you what is open, whether the branch is mergeable, and what to run next. Each pass is one comment on the pull request, even when it found nothing: who reviewed, the counts, and its lines that do not block, never inline; a review carries only the inline threads, and the pull request's body stays a description of the branch. A defect in a file the change touched is fixed there whatever its severity, and a reviewer files at most five suggestions. After merge `/sdd-triage --backlog` carries the lines left on the pull request to a committed `docs/backlog.md`, sorts them into themes, each what one delivery would take on, and keeps the file at about 40 lines; the next delivery that touches their files reads them.
+- **A findings file per branch:** `/sdd-review` writes its findings into one file per branch, kept in the clone's git directory, so every worktree, Claude, Cursor and you read the same list. Each critical and important finding carries its evidence. `sdd-pr` makes every change to the file, so nobody edits it by hand. It mirrors the critical and important findings to the pull request's inline threads on GitHub or Azure DevOps, and tells you what is open, whether the branch is mergeable, and what to run next. Each pass posts one comment, even when it found nothing: who reviewed, the counts, and its lines that do not block. A review on the forge carries only the inline threads, and the pull request's body stays a description of the branch. A defect in code the change did not touch keeps its severity but blocks nothing: it goes in the pass's comment, above the suggestions, and the close-out carries it to the backlog unless it is fixed here. A defect in a file the change touched is fixed there, whatever its severity, and a reviewer files at most five suggestions.
+- **A short backlog:** after merges, `/sdd-triage --backlog` carries the lines left on the pull requests to a committed `docs/backlog.md`, sorts them into themes, each what one delivery would take on, and keeps the file at about 40 lines. The next delivery that touches their files reads them.
+- **A tidy pass:** `/sdd-scaffold --tidy` moves retired requirements and withdrawn ADRs to one archive page, cuts repeated citations, and rewrites each normative document in fewer words, one commit per document. `sdd-check rules-diff` lists every keyword, limit and code span a commit changed, and the document reviewer checks that no rule was lost.
 - **Two profiles:** formal (requirements, RFC-2119 specifications, the traceability map and the drift gate) and informative (a knowledge base plus one binding architecture document, for repositories where code leads).
 - **Two lanes:** on the formal profile, a change that adds an obligation or widens a contract takes the full lane; a refactor, a fix, or a sentence corrected to match the fixed behaviour is maintenance, skips the conformance reviewer, and the drift gate runs in both. RFC-2119 force goes only to what a caller relies on: every MUST costs a test, a guard proof and an amendment when the code moves.
 - **Config-driven:** the `docs/.sdd.yaml` descriptor sets identifier style, paths, build targets, and delivery parameters, so the same skills serve a flat-numeric library or an area-prefixed service unchanged.
@@ -98,7 +100,7 @@ Claude Code enforces these grants. Cursor's subagent frontmatter carries no tool
 
 ### The gate
 
-`sdd-check` is the plugin's drift gate: one vendored, standard-library-only Python file. It checks the traceability chain in both directions, lints the prose rules a machine can apply (document kinds, RFC-2119 keyword placement and grammar, single canonical home, link targets, changelog bullets), regenerates the requirements, specifications, and ADR indexes and the requirement status lines from the map, prints a requirement's context bundle, and tests itself against its own fixtures.
+`sdd-check` is the plugin's drift gate: one vendored, standard-library-only Python file. It checks the traceability chain in both directions, lints the prose rules a machine can apply (document kinds, RFC-2119 keyword placement and grammar, single canonical home, repeated citations, archived identifiers still cited, link targets, changelog bullets), regenerates the requirements, specifications, and ADR indexes and the requirement status lines from the map, prints a requirement's context bundle, and tests itself against its own fixtures.
 
 `/sdd-scaffold` copies it into the repository at the descriptor's `check.script` (`scripts/sdd-check.py` by default) and pins the copy's version in `check.version`. The gate refuses to pass when the vendored copy and the pin disagree, so a stale copy cannot keep a build green.
 
@@ -114,7 +116,17 @@ Full contract: [references/sdd-check.md](references/sdd-check.md).
 
 ### The review tool
 
-`sdd-pr` (`python3 <plugin root>/tools/sdd-pr.py`, not vendored) keeps a branch's findings file and its pull request in step: `status` prints the file's path, the open counts, `Mergeable: yes|no` and the next command; `start` prepares a review pass in one call (the pull request's threads, the lane, each reviewer's hunks, one brief, the dispatch plan); `scope` prints the range a review pass reads; `add`, `flip`, `record` and `rename` write the file, as `pull`, `post` and `resolve` do, so nobody edits it by hand, and `flip --carry` appends leftovers to `docs/backlog.md`; `pull`, `post` and `resolve` mirror findings to and from the inline threads on GitHub or Azure DevOps, one comment per pass holding its counts and the lines that do not block; `harvest` carries the open suggestions and `outside` defects of pull requests merged since `harvested_through:` in `docs/backlog.md`; `guard` removes one guard in a scratch worktree, runs its test there and says whether the test noticed; `clean`, after the merge, removes the branch, its worktree and its findings file, and refuses while anything would be lost; `brief` prints a worker brief with the branch, worktree, worker skills and code index filled. With `forge: none`, `status`, `scope` and `harvest`'s re-check work from the file and git alone. Contract: [references/review.md](references/review.md). A program that runs the skills without a person at the keyboard has `ready`, `ask`, `questions`, `start --json`, `start --related` and `add --json`, and optional `agents.rereview`, `agents.roster` and `backlog: issues` keys; nothing changes for you unless it uses them: [references/headless.md](references/headless.md).
+`sdd-pr` (`python3 <plugin root>/tools/sdd-pr.py`, not vendored) keeps a branch's findings file and its pull request in step. Nobody edits the file by hand: `add`, `flip`, `record`, `rename`, `pull`, `post` and `resolve` make every write.
+
+- **`status`:** the file's path, the open counts, `Mergeable: yes|no` and the next command.
+- **`start`:** prepares a review pass in one call: the pull request's threads, the lane, each reviewer's hunks, one brief, the dispatch plan. **`scope`** prints the range a pass reads.
+- **`pull`, `post`, `resolve`:** mirror findings to and from the inline threads on GitHub or Azure DevOps, one comment per pass holding its counts and the lines that do not block.
+- **`harvest`:** carries the open suggestions and `outside` defects of pull requests merged since the backlog's `harvested_through:` watermark to `docs/backlog.md`; `flip --carry` appends this branch's leftovers.
+- **`guard`:** removes one guard in a scratch worktree, runs its test there and says whether the test noticed.
+- **`clean`:** after the merge, removes the branch, its worktree and its findings file, and refuses while anything would be lost.
+- **`brief`:** prints a worker brief with the branch, worktree, worker skills and code index filled in.
+
+With `forge: none`, `status`, `scope` and `harvest`'s re-check work from the file and git alone. Contract: [references/review.md](references/review.md). A program that runs the skills without a person at the keyboard has `ready`, `ask`, `questions`, `start --json`, `start --related` and `add --json`, and the optional `agents.rereview`, `agents.roster` and `backlog: issues` keys; nothing changes for you unless it uses them: [references/headless.md](references/headless.md).
 
 ### Hooks
 
@@ -161,6 +173,7 @@ sdd:
     specifications: docs/specifications
     adr: docs/adr
     constitution: docs/architecture.md   # informative profile only
+    archive: docs/archive.md      # the archive page a tidy pass writes
   traceability: docs/specifications/traceability.yaml
   forge: auto                       # auto | github | azure-devops | none
   build_entrypoint: make            # make | task | just | npm
@@ -170,7 +183,7 @@ sdd:
 
   check:
     script: scripts/sdd-check.py    # where /sdd-scaffold vendors the gate
-    version: "0.23.1"               # must equal the vendored tool's own version
+    version: "0.24.0"               # must equal the vendored tool's own version
     families: {}                    # per-family error | warn | off overrides — see references/sdd-check.md
 
   # Delivery parameters. /sdd-deliver and /sdd-review read these instead of asking.

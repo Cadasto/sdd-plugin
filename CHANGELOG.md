@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-13
+
+A tidy pass for the normative documents, and a quality pass over how the skills and agents are written. `/sdd-scaffold --tidy` moves retired requirements and withdrawn ADRs to one archive page and compacts the rest, one commit per document, with `sdd-check rules-diff` and the document reviewer showing that no rule changed. The gate gains the `archive` and `citations` families; re-vendor it with `/sdd-scaffold --upgrade`, and expect new `citations` warnings until a tidy pass runs. No skill's workflow changes. Moving a repository from 0.23.x is described in `docs/upgrading.md`.
+
 ### Added
 - Skills: `/sdd-scaffold --tidy` archives retired requirements and withdrawn ADRs, cuts repeated citations and compacts the normative documents.
 - Tools: `sdd-check` gains the `archive` family, which keeps an archived identifier out of the live tree.
@@ -21,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Skills: `sdd-deliver`, `sdd-triage`, `sdd-review` and `sdd-close` set their denser steps out as labelled lists, and `sdd-triage --backlog` and `sdd-deliver` link the rules `review.md` and `templates/brief.md` already hold instead of repeating them.
 - Skills: the descriptions draw their boundaries more sharply: `sdd-specify` hands a shipped-code fix to `sdd-deliver`, which also triggers on "implement REQ-…"; `sdd-close` hands the backlog harvest to `sdd-triage --backlog`; `sdd-review` triggers on reviewing what is new since the last pass.
 - Agents: `sdd-implementer`'s *When to invoke* names scenarios only, each rule kept in one section; the reviewers say the brief names `review.md`'s path; `sdd-doc-reviewer` lists its formal-profile findings one per line.
+- Docs: `README.md` describes the tidy pass and the gate's new checks, splits the findings-file feature and the `sdd-pr` commands into shorter entries, and shows `paths.archive` in the descriptor excerpt.
 
 ## [0.23.1] - 2026-12-12
 
