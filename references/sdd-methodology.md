@@ -56,7 +56,7 @@ The single most important rule: **every document has exactly one job and one alt
 | **Guide** | How do I work in this repo safely? | No | `docs/*.md` |
 | **Analysis** | What did we measure or compare? | No | `docs/analysis/` |
 | **Operations** | How do operators run the system? | Runbooks | `docs/operations/` |
-| **Reference** | A declared projection or a superseded rationale | No — binds nothing | beside the specs, or `docs/reference/` |
+| **Reference** | A declared projection, a superseded rationale, or the archive of retired identifiers (§6) | No — binds nothing | beside the specs, `docs/reference/`, or `paths.archive` |
 | **Upstream** | What another repository owes this one (a cross-repo ask) | No — its own state lifecycle | `docs/<upstream>-gap-drafts/` |
 | **Constitution** (informative profile) | What must every change respect? | **Yes** — its MUST sentences, and only those (§1a) | `paths.constitution`, default `docs/architecture.md` |
 
@@ -122,7 +122,7 @@ Stable, citable identifiers thread the whole repo — they appear in commit mess
 |---|---|
 | `REQ-*` | Enumerated requirement |
 | `SPEC-<NAME> §N` | Normative spec section, with a stable section number |
-| `ADR-NNNN` | Resolved architectural decision (sequential, never reused) |
+| `ADR-NNNN` | Resolved architectural decision (sequential, never reused; an archived one keeps its number, §6) |
 | `PROBE-NNN` | Conformance probe (a behaviour/wire-level test) — optional |
 | `STRAND-NN` | An **open**, scoped, named research question — not yet decided — optional |
 
@@ -183,7 +183,8 @@ another repository, not to this one (§10).
 An ADR changes by amendment in place (§3). It is `superseded` only when its whole decision is folded
 into another ADR, which then holds it and is named in its Status line (`superseded by ADR-NNNN`); a change
 to part of a decision amends the ADR instead. It is `deprecated` when its decision is withdrawn and
-nothing replaces it. Either way it keeps its file and number, so links resolve, and binds nothing.
+nothing replaces it. Either way it binds nothing, and keeps its file and number until the next tidy pass
+(`/sdd-scaffold --tidy`), which moves it to the archive below.
 
 **"Enforced" implementation values** are `in_progress`, `partial`, `landed` and `shipped`. A record with
 one of these carries evidence — at least one `packages`, `tests`, or `operations` entry — and the gate
@@ -197,11 +198,20 @@ instead of `shipped` only where a repository's map already uses it for delivered
 is allowed only when `status` is `deprecated`, and it owes no evidence. The reverse does not hold: during a
 deprecation cycle the code can still be `shipped`, so `deprecated` never forces `retired`.
 
-A retired requirement stays where it was, and this is the default: its heading, with the id it names or its
+A retired requirement stays where it was until the next tidy pass: its heading, with the id it names or its
 `**Implements:**` line, keeps `canonical` and every inbound link resolving, and one line under it, with no
 keyword, says what replaced it or why it was withdrawn. The gate reads that section as binding nothing
-([sdd-check.md](sdd-check.md) § rfc2119). Moving retired entries to a `reference` page also works, at the
-cost of a page and a `canonical` edit for each.
+([sdd-check.md](sdd-check.md) § rfc2119).
+
+**The archive.** A tidy pass moves every retired requirement and every superseded or deprecated ADR to
+one archive page (`paths.archive`, default `docs/archive.md`, `kind: reference`): one table row each, with
+the id, the title, the date, why it went and what replaced it. The requirement leaves the map, its detail file and
+its section; the ADR's file is deleted; every inbound link and citation is pointed at the successor, or
+cut when nothing replaced it, never at the archive. The full text stays in git history. The row keeps the identifier reserved (§5), and nothing
+live cites it again: no record, no decision record, and no requirement, specification or ADR, which the
+`archive` family checks. Only a document already retired, superseded or deprecated is archived: a live
+one is retired first, by the rules above, in its own change. No skill, agent or context bundle reads the archive to decide anything; it
+answers only "where did this id go".
 
 ## 7. Two source-of-truth modes
 
@@ -323,7 +333,7 @@ acceptance criteria, a `SPEC §` behaviour, a public API shape, or an error cont
 | Obligation | **Full lane** | **Maintenance lane** |
 |---|---|---|
 | `REQ` / index / `SPEC §` edits | required | only a correction: a sentence reworded to match the behaviour the change fixes, adding no obligation and widening no contract |
-| `traceability.yaml` | updated for landed packages/tests/probes | only when file paths moved, and the drift gate names exactly which rows |
+| `traceability.yaml` | updated for landed packages/tests/probes | only when file paths moved, and the drift gate names exactly which rows, or when a tidy pass archives retired records (§6) |
 | `ADR` | when an irreversible fork was taken | never — a maintenance change taking an irreversible fork is full lane |
 | SDD reviewer agents | dispatched | `sdd-doc-reviewer` alone, for consistency, when a normative line, a requirement or an ADR changed |
 | Review scope | code + conformance + traceability | code review, and document consistency for a changed normative line, requirement or ADR |
@@ -333,7 +343,7 @@ acceptance criteria, a `SPEC §` behaviour, a public API shape, or an error cont
 A full-lane PR body carries `Lane: full`.
 
 **Membership.** Maintenance lane: refactors, package moves and splits, performance work, dependency
-bumps, tooling, comment and documentation polish, a bug-fix whose fix makes the code match an
+bumps, tooling, comment and documentation polish, a tidy pass that changes no rule (§6), a bug-fix whose fix makes the code match an
 **existing** spec statement, and a bug-fix that reveals the sentence was wrong, where the corrected
 sentence rides with the fix (§7) and adds no new obligation. Full lane: new capability, a new `MUST` a
 caller must rely on, any change to the public API shape or the error contract, a `SPEC §` promoted to
@@ -398,6 +408,9 @@ The review-enforced list is meant to shrink.
 | Changelog bullet | `changelog` |
 | Generated blocks match | `generated` |
 | Unknown identifier cited in code | `tree-to-map` |
+| An archived identifier stays out of the live tree | `archive` |
+| A paragraph cites an identifier once, and never as a chain | `citations` |
+| A tidy pass keeps every rule | `sdd-check rules-diff`, then `sdd-doc-reviewer` in tidy mode |
 | Lanes | review-enforced — `/sdd-review` |
 | Critical and important findings carry evidence; one about what the change did not touch carries `outside` | review-enforced — `/sdd-review` |
 | No open critical or important finding about the change at merge | `sdd-pr status` |

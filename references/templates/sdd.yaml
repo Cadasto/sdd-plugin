@@ -18,6 +18,7 @@ sdd:
     requirements: docs/requirements
     specifications: docs/specifications
     adr: docs/adr
+    archive: docs/archive.md             # retired REQs and withdrawn ADRs, one row each (methodology §6)
     constitution: docs/architecture.md   # informative profile only
 
   traceability: docs/specifications/traceability.yaml
@@ -70,7 +71,9 @@ sdd:
       doc-kinds: warn
       rfc2119: warn                # the per-kind table in sdd-check.md still errors for requirement/adr/reference
       one-home: error
+      citations: warn
       links: error
+      archive: error
       changelog: warn
       generated: error
       draft-reason: off

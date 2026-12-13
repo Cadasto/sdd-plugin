@@ -5,9 +5,9 @@ description: >
   changed hunks need checking against the document-kind contract: two homes for one rule, a sentence
   that contradicts the code on a contract, an ADR that decides twice. Read-only; returns findings-file
   lines, and a fix list for slips in the branch's own documents.
-  Typical triggers include a specification section written for a change, requirement creep, and a
-  pre-merge ADR check. Not for code, conformance, or a whole-tree scan; the sdd-review skill decides its
-  mode, form or consistency. See "When to invoke" in the agent body for worked scenarios.
+  Typical triggers include a specification section written for a change, requirement creep, a
+  pre-merge ADR check, and one commit of a tidy pass. Not for code, conformance, or a whole-tree scan; the
+  sdd-review skill decides its mode, form or consistency, and `/sdd-scaffold --tidy` dispatches tidy mode. See "When to invoke" in the agent body for worked scenarios.
 model: inherit
 color: cyan
 tools:
@@ -27,6 +27,7 @@ source of truth.
 - **Requirement creep** — how-to detail, or conflated status axes.
 - **An ADR before merge** — one decision, backlinks, a downside.
 - **Consistency (informative profile, maintenance lane)** — a changed sentence that no longer matches the code or another document.
+- **Tidy** — one commit of `/sdd-scaffold --tidy`: a rule lost or weakened while the text got shorter.
 
 ## Operating rules (read first)
 
@@ -63,6 +64,16 @@ Informative: a constitution sentence changed without an ADR or a stated reason (
 lane: a changed sentence that adds an obligation or widens a contract (important: the change is full
 lane, methodology §12); a sentence corrected to the behaviour the change fixes is none. Everything else
 is a fix-list line or nothing.
+
+**Tidy mode — one commit of `/sdd-scaffold --tidy`.** The brief's file also carries the `sdd-check
+rules-diff` lines for the commit's documents, each with the orchestrator's reason. The contract is the same
+rules in fewer words ([scaffold-tidy.md](../references/scaffold-tidy.md)): read each removed sentence
+against what replaced it. Important, quoting the removed sentence: a rule with no home left (Grep for
+it before saying so); a keyword's force changed; a condition, exception, status, limit or name gone from a
+binding sentence; two rules merged into one that says less; a reason that does not hold for its
+`rules-diff` line; an archived identifier still cited, or a link to the archive.
+A fix-list line: a cut citation the sentence needs to be understood, a sentence that lost its subject.
+Shorter wording that keeps all of that is nothing.
 
 **Both.** Amend in place (methodology §3): a paragraph, note or new ADR beside the sentence or ADR that holds its topic is important when it changes that sentence (two homes, two rules), else a fix-list line, as is an accepted ADR not rewritten to the current state or lacking its one `**Amended:**` line. Wording, style or a template comment is nothing, and an empty fix list is normal; a backlink the gate checks, or a keyword on an environment sentence, a fix at most. You raise no missing keyword and propose none. What the close-out writes (`implementation:` values, acceptance ticks, the changelog line, the PR body) is no finding before it.
 

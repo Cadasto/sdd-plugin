@@ -74,7 +74,7 @@ Eight `/sdd-*` skills, each also usable as a slash command, plus an always-on ro
 | Skill | Use it to… |
 |---|---|
 | `spec-driven-development` | Auto-invoked awareness and router: explains the methodology, routes intent, states where an optional general engineering plugin still fits, keeps a new capability spec-first, and sends your instruction on shipped code to delivery, code first |
-| `/sdd-scaffold` | Initialise the SDD `docs/` tree, templates, `AGENTS.md`, process docs, and the `.sdd.yaml` descriptor, suggesting `agents.reviewers` from the build manifests (idempotent: fills gaps, never clobbers) |
+| `/sdd-scaffold` | Initialise the SDD `docs/` tree, templates, `AGENTS.md`, process docs, and the `.sdd.yaml` descriptor, suggesting `agents.reviewers` from the build manifests (idempotent: fills gaps, never clobbers); `--upgrade` tops up an older scaffold; `--tidy` archives retired requirements and withdrawn ADRs, cuts repeated citations and compacts the normative documents without changing a rule |
 | `/sdd-intake` | Only when you run it: take one idea, an issue or plain text, through research to a design note and draft documents on a branch named for the issue, then stop for you at the spec gate; it pushes nothing and files no issue |
 | `/sdd-specify` | The definition layer: capture a capability (`REQ`), write RFC-2119 normative behaviour into the canonical spec (`SPEC §`), and record decisions (`ADR`); assigns identifiers and wires traceability |
 | `/sdd-deliver` | The delivery driver: the dispatch gate, `sdd-implementer` workers in sequence on the branch (in parallel only for large tasks with disjoint files, still on the one branch), the per-task gate when `task_review` is on, the first review pass, the pull request as a draft (ready for review only when you ask) |
@@ -92,7 +92,7 @@ Claude Code enforces these grants. Cursor's subagent frontmatter carries no tool
 | Agent | Purpose |
 |---|---|
 | `sdd-traceability-auditor` | Context-isolated full-tree scan for traceability drift and orphans, dispatched by `/sdd-trace --audit` |
-| `sdd-doc-reviewer` | Reviews the changed document hunks (**not** code) when a normative line, a requirement or an ADR changed: two homes for one rule, a contradiction with a merged document or the code; slips in the branch's own documents come back as a fix list; consistency on the informative profile and the maintenance lane; a cheaper model where the host lets a dispatch pick one |
+| `sdd-doc-reviewer` | Reviews the changed document hunks (**not** code) when a normative line, a requirement or an ADR changed: two homes for one rule, a contradiction with a merged document or the code; slips in the branch's own documents come back as a fix list; consistency on the informative profile and the maintenance lane; tidy mode on one commit of `/sdd-scaffold --tidy`; a cheaper model where the host lets a dispatch pick one |
 | `sdd-spec-conformance-reviewer` | Judges whether changed code satisfies the binding sentences it cites, clause by clause, running the tests and removing the guard of each new obligation as evidence |
 | `sdd-implementer` | Implements one bounded task from a brief: reads the quoted clauses and the maintainer's `Decided` line, writes each test first and proves it can fail for a new obligation, fixes a small defect in its own files, cites `REQ`/`PROBE` ids in test names and its commit message, and returns `En-route findings` |
 
@@ -107,6 +107,7 @@ Run it directly with:
 - `sdd-check check`
 - `sdd-check generate`: rewrite the generated blocks from one source; `--verify` reports without writing
 - `sdd-check context <REQ>`: the index row, the record, the canonical section, and any open strand
+- `sdd-check rules-diff <ref>`: per requirement, specification, ADR and constitution section, the keywords, list items, code spans and numbers changed since the merge base
 - `sdd-check selftest`
 
 Full contract: [references/sdd-check.md](references/sdd-check.md).

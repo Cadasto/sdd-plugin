@@ -15,7 +15,8 @@ Record decisions with `/sdd-specify`. An ADR is `accepted` before code depends o
 `proposed` → `accepted` → `superseded by ADR-NNNN` | `deprecated`. An accepted ADR is amended in place:
 a stale part is rewritten to the current state, with one `**Amended:**` line under its status and date.
 It is `superseded` only when another ADR takes over its whole decision, and `deprecated` when the
-decision is withdrawn with nothing in its place.
+decision is withdrawn with nothing in its place. A tidy pass (`/sdd-scaffold --tidy`) then moves it to
+the archive page, one row, and deletes its file; its number is never reused.
 
 ## Index
 

@@ -24,7 +24,7 @@ The **specification records the contract code is measured against; the maintaine
 
 | Intent | Route to |
 |---|---|
-| Set up or upgrade the SDD docs structure (`--upgrade`) | `sdd-scaffold` |
+| Set up or upgrade the SDD docs structure (`--upgrade`); tidy the normative documents (`--tidy`) | `sdd-scaffold` |
 | Research this idea into draft documents (on request only) | `sdd-intake` |
 | Capture a capability, make behaviour normative, record a decision, amend a spec §, retire a requirement | `sdd-specify` |
 | Deliver a change: the dispatch gate, workers, gates, the first review pass, the pull request | `sdd-deliver` |

@@ -227,6 +227,16 @@ When a hand-written index row has no matching record in `traceability.yaml`, `ge
 
 What each release changed, and what to do by hand, is in [docs/upgrading.md](upgrading.md).
 
+## Tidy the normative documents
+
+```text
+/sdd-scaffold --tidy
+```
+
+The pass works on a branch of its own, one document per commit. It moves every retired requirement and every superseded or deprecated ADR to one archive page, `docs/archive.md`, one row each, and deletes their files. It cuts an identifier cited twice in one paragraph, and a chain of three or more in one parenthesis. Then it compacts each specification, requirement and ADR: same rules in fewer words. Before it archives a live requirement or ADR it judges redundant, it asks you.
+
+After each document it runs `sdd-check rules-diff`, which lists every keyword, list item, code span or number that changed in a section, and gives each line a reason. The doc reviewer then checks that commit for a rule lost or weakened. The draft pull request lists what was archived, the warning counts before and after, and each `rules-diff` line with its reason. A pull request whose lines all have reasons and approve no exception is maintenance lane.
+
 ## Draft a gap for an upstream repository
 
 Advanced, and only when `docs/.sdd.yaml` declares an `upstream` that also practises SDD.

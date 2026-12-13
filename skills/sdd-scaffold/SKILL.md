@@ -1,8 +1,8 @@
 ---
 name: sdd-scaffold
-description: This skill should be used when the user asks to "set up SDD", "initialize spec-driven development", "scaffold the docs tree", "add SDD structure to this repo", "upgrade the SDD scaffold", or "re-vendor sdd-check". Creates the docs/ tree, the .sdd.yaml descriptor, AGENTS.md, the process docs and the vendored gate, idempotently, on the formal or informative profile; --upgrade tops up an older scaffold. Not for authoring documents (sdd-specify) or a drift scan (sdd-trace).
-argument-hint: "[profile: formal|informative] [req-style: area-prefixed|flat-numeric] [build tool: make|task|just|npm] [--upgrade]"
-allowed-tools: Read, Write, Edit, Bash, Glob, Grep, AskUserQuestion
+description: This skill should be used when the user asks to "set up SDD", "initialize spec-driven development", "scaffold the docs tree", "add SDD structure to this repo", "upgrade the SDD scaffold", "re-vendor sdd-check", "tidy the specifications", "archive superseded ADRs", or "clean up redundant citations". Creates the docs/ tree, the .sdd.yaml descriptor, AGENTS.md, the process docs and the vendored gate, idempotently, on the formal or informative profile; --upgrade tops up an older scaffold; --tidy archives retired requirements and withdrawn ADRs, cuts repeated citations and compacts the normative documents without changing a rule. Not for authoring documents (sdd-specify) or a drift scan (sdd-trace).
+argument-hint: "[profile: formal|informative] [req-style: area-prefixed|flat-numeric] [build tool: make|task|just|npm] [--upgrade | --tidy]"
+allowed-tools: Agent, Task, Read, Write, Edit, Bash, Glob, Grep, AskUserQuestion
 ---
 
 # Scaffold an SDD repository
@@ -14,6 +14,7 @@ Lay down the `docs/` tree, the descriptor, the governed `AGENTS.md`, the process
 ## Steps
 
 1. **Detect, then route** — the first match wins. Glob for `docs/.sdd.yaml`, `docs/requirements/`, `docs/specifications/`, `AGENTS.md`, and Grep the descriptor for `^\s*check:`.
+   - **`--tidy` given** → **`--tidy`** below, nothing else; with no descriptor, stop and name plain `/sdd-scaffold`: there is nothing to tidy.
    - **No descriptor** → a fresh run of steps 2–6, even with `--upgrade` (say so: there is nothing to top up).
    - **`--upgrade` given, or a descriptor with no `check:` block** (it predates the gate) → **`--upgrade`** below instead of steps 2–6; without the flag, open the report with `no check: block in docs/.sdd.yaml — ran --upgrade`.
    - **A descriptor with a `check:` block** → a top-up of steps 2–6: create only what is missing and report what was skipped.
@@ -53,6 +54,10 @@ Lay down the `docs/` tree, the descriptor, the governed `AGENTS.md`, the process
 ## `--upgrade` — top up an existing repository
 
 Follow [scaffold-upgrade.md](../../references/scaffold-upgrade.md) in order. Touch no existing key or document body except what it proposes and the maintainer confirms; report what changed.
+
+## `--tidy` — archive, cut, compact, keep every rule
+
+Follow [scaffold-tidy.md](../../references/scaffold-tidy.md) in order, as the orchestrator: same rules in fewer words and fewer files. The pass ends with a draft pull request whose `sdd-check rules-diff` lines each carry a reason, and changes a rule only where the maintainer approved that line.
 
 ## Guardrails
 
