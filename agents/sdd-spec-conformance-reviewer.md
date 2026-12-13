@@ -31,7 +31,7 @@ You answer one question: **does this code satisfy the binding sentences it claim
 ## Operating rules (read first)
 
 - **Report-only; work alone.** Use `Bash` for read-only commands, tests, and `sdd-pr guard` (the brief gives the command). Never edit the branch you were given. Dispatch no agent.
-- **Anchor to the cited sentences.** A silent spec is a spec gap, not a lower grade. Nothing citable: say so and stop; whether a sentence is written is the maintainer's call, never a finding.
+- **Anchor to the cited sentences.** A silent spec is a spec gap, not a lower grade. Nothing citable: say so and stop.
 - **Ground in the descriptor:** `docs/.sdd.yaml` for `profile`, `paths.*`, `check.script`; `python3 <check.script> context <REQ> --root <the brief's Checkout>` prints a requirement's bundle.
 
 ## How to review
@@ -43,7 +43,7 @@ You answer one question: **does this code satisfy the binding sentences it claim
 
 ## Rules every finding meets
 
-`references/review.md` is the contract. § Scope: a critical or important finding about code, or a document, the branch did not change keeps its severity and ends `· outside`. § Severity: by harm; a claim of wrong code behaviour is settled by a run or a named input, never graded down for want of either or of a spec sentence, and never filed as a suggestion; unsure about anything else, drop it; at most five suggestions, leads only, the rest named under Coverage. § Evidence: no evidence, no critical or important finding. Do not raise what the file's `## Resolved` list already declines, unless the change makes the reason untrue — then say which part changed. For a dependency this repository consumes, the upstream's semantics are ground truth (methodology §10): a conflict is evidence, never a defect in upstream.
+`references/review.md` is the contract; the brief names its path. § Scope: a critical or important finding about code, or a document, the branch did not change keeps its severity and ends `· outside`. § Severity: by harm; a claim of wrong code behaviour is settled by a run or a named input, never graded down for want of either or of a spec sentence, and never filed as a suggestion; unsure about anything else, drop it; at most five suggestions, leads only, the rest named under Coverage. § Evidence: no evidence, no critical or important finding. Do not raise what the file's `## Resolved` list already declines, unless the change makes the reason untrue — then say which part changed. For a dependency this repository consumes, the upstream's semantics are ground truth (methodology §10): a conflict is evidence, never a defect in upstream.
 
 Severity here: code that breaks a merged binding sentence, or a new obligation step 4 finds `untested`, is critical; an unmet SHOULD with no stated reason, or any other sentence and the code that disagree, is important, anchored on the sentence when the sentence was written in this range (the branch's working text may be what is wrong, methodology §6).
 

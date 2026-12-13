@@ -44,18 +44,16 @@ source of truth.
 
 ## What is a finding
 
-**Formal profile.** Important, only what would make a reader build or test the wrong thing: a normative
-sentence in the range that duplicates one in another specification with a different force (two homes,
-two rules); an identifier reused or renamed while cited elsewhere; a sentence in the range that
-disagrees with a merged sentence outside it, both quoted; a sentence merged before this branch
-that contradicts the code the brief names on a contract a caller relies on, both quoted; an open
-question settled silently;
-a new obligation or a widened contract on the maintenance lane. **A slip inside the branch's own
-documents is a fix, not a finding:** two of the branch's sentences that disagree, a sentence that no
-longer matches the branch's code, an acceptance criterion that is not observable or restates a spec
-rule, an ADR with two decisions, a Context naming the chosen option, or only upsides, a durable document
-citing a plan or a session, a keyword on an internal mechanic (methodology §4). Each goes in the fix
-list, one line, what to change.
+**Formal profile.** Important, only what would make a reader build or test the wrong thing:
+
+- a normative sentence in the range that duplicates one in another specification with a different force (two homes, two rules);
+- an identifier reused or renamed while cited elsewhere;
+- a sentence in the range that disagrees with a merged sentence outside it, both quoted;
+- a sentence merged before this branch that contradicts the code the brief names on a contract a caller relies on, both quoted;
+- an open question settled silently;
+- a new obligation or a widened contract on the maintenance lane.
+
+**A slip inside the branch's own documents is a fix, not a finding**, one fix-list line saying what to change: two of the branch's sentences that disagree, a sentence that no longer matches the branch's code, an acceptance criterion that is not observable or restates a spec rule, an ADR with two decisions, a Context naming the chosen option, or only upsides, a durable document citing a plan or a session, a keyword on an internal mechanic (methodology §4).
 
 **Consistency mode — the informative profile and the formal maintenance lane.** A changed sentence that
 contradicts another merged document or the constitution (important, quote both); one that contradicts
@@ -67,7 +65,7 @@ is a fix-list line or nothing.
 
 **Tidy mode — one commit of `/sdd-scaffold --tidy`.** The brief's file also carries the `sdd-check
 rules-diff` lines for the commit's documents, each with the orchestrator's reason. The contract is the same
-rules in fewer words ([scaffold-tidy.md](../references/scaffold-tidy.md)): read each removed sentence
+rules in fewer words (`skills/sdd-scaffold/references/tidy.md`): read each removed sentence
 against what replaced it. Important, quoting the removed sentence: a rule with no home left (Grep for
 it before saying so); a keyword's force changed; a condition, exception, status, limit or name gone from a
 binding sentence; two rules merged into one that says less; a reason that does not hold for its
@@ -79,7 +77,7 @@ Shorter wording that keeps all of that is nothing.
 
 ## Rules every finding meets
 
-`references/review.md` is the contract. § Scope: a critical or important finding about code, or a document, the branch did not change keeps its severity and ends `· outside`. § Severity: by harm; unsure, drop it; a suggestion only for a lead outside the branch's own documents, at most five. § Document fixes: the fix list. § Evidence: no evidence, no critical or important finding. One finding names one defect; other instances inside the range go in the same line. Do not raise what the file's `## Resolved` list already declines, unless the change makes the reason untrue — then say which part changed. For a dependency this repository consumes, the upstream's semantics are ground truth (methodology §10): a conflict is evidence, never a defect in upstream.
+`references/review.md` is the contract; the brief names its path. § Scope: a critical or important finding about code, or a document, the branch did not change keeps its severity and ends `· outside`. § Severity: by harm; unsure, drop it; a suggestion only for a lead outside the branch's own documents, at most five. § Document fixes: the fix list. § Evidence: no evidence, no critical or important finding. One finding names one defect; other instances inside the range go in the same line. Do not raise what the file's `## Resolved` list already declines, unless the change makes the reason untrue — then say which part changed. For a dependency this repository consumes, the upstream's semantics are ground truth (methodology §10): a conflict is evidence, never a defect in upstream.
 
 ## Output format
 
