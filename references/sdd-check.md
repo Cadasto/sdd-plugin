@@ -1,8 +1,8 @@
 # sdd-check — the shared drift gate
 
-`sdd-check` is the shared drift gate. It is one Python file, vendored into a repository by `/sdd-scaffold` and run by the `spec-check` build target, so CI needs no plugin. It checks the traceability chain in both directions, lints the prose rules that can be checked mechanically, regenerates the derived indexes, prints a requirement's context bundle, and tests itself.
+`sdd-check` is the shared drift gate. It is one Python file, vendored into a repository by `/sdd-scaffold` and run by the `spec-check` build target, so CI needs no plugin. It checks the traceability chain in both directions, lints the prose rules that can be checked mechanically, regenerates the derived indexes, prints a requirement's context bundle and the next free identifier, and tests itself.
 
-Nothing installs an `sdd-check` executable. Throughout this document `sdd-check <cmd>` is shorthand for `python3 <check.script> <cmd> --root .`, where `<check.script>` is the vendored copy the descriptor names (`docs/.sdd.yaml` → `check.script`). A repository that has not vendored the gate runs `/sdd-scaffold --upgrade` before `check` — `check` run from the plugin's own copy fails the version pin, because that copy is not the one the descriptor pins. `generate` and `context` do not check the pin, so they may run from the plugin's copy. A report-only caller (`/sdd-trace`, the `sdd-traceability-auditor` agent) does not stop there: it reports `gate not vendored — run /sdd-scaffold --upgrade` as its first finding, runs the plugin's copy, and discounts only the `descriptor` version-pin finding. Without Python 3.11 or newer, a skill says so and leaves every generated block for the next run; it never hand-edits one.
+Nothing installs an `sdd-check` executable. Throughout this document `sdd-check <cmd>` is shorthand for `python3 <check.script> <cmd> --root .`, where `<check.script>` is the vendored copy the descriptor names (`docs/.sdd.yaml` → `check.script`). A repository that has not vendored the gate runs `/sdd-scaffold --upgrade` before `check` — `check` run from the plugin's own copy fails the version pin, because that copy is not the one the descriptor pins. `generate`, `context` and `next-id` do not check the pin, so they may run from the plugin's copy. A report-only caller (`/sdd-trace`, the `sdd-traceability-auditor` agent) does not stop there: it reports `gate not vendored — run /sdd-scaffold --upgrade` as its first finding, runs the plugin's copy, and discounts only the `descriptor` version-pin finding. Without Python 3.11 or newer, a skill says so and leaves every generated block for the next run; it never hand-edits one.
 
 ## Commands
 
@@ -10,7 +10,8 @@ Nothing installs an `sdd-check` executable. Throughout this document `sdd-check 
 |---|---|
 | `check` | Run the families. This is the default when no command is given. |
 | `generate [--verify]` | Rewrite every generated block, and the generated frontmatter lines, from the map. `--verify` reports what would change and writes nothing. |
-| `context <REQ>` | Print one requirement's context bundle — the index row, the traceability record, the canonical spec section, and any open strands ([sdd-methodology.md](sdd-methodology.md) §10). |
+| `context <REQ>` | Print one requirement's context bundle — the index row, the traceability record, the canonical spec section, and any open strands ([sdd-methodology.md](sdd-methodology.md) §10). An id the archive page lists prints its archive row instead, field by field, and `sdd-check context <successor>` for each successor with a record. |
+| `next-id <series>` | Print the next free identifier of a series: an area in `req_areas` with up to two sub-areas (`AUTH`, `NFR-SCAL`) on the area-prefixed style, `REQ` on the flat-numeric one, or `ADR`. It is one past the highest number the map, the requirements index, the decision records, the ADR index and the archive page hold, at `req_gap` spacing for a flat-numeric requirement. |
 | `rules-diff <ref>` | Compare each requirement, specification, ADR and constitution section with the merge base of `<ref>` and HEAD: its keywords, list items, code spans and numbers ([§ rules-diff](#rules-diff)). Exit 0 when none changed, 1 when one did. |
 | `selftest` | Run the tool against the fixtures it carries. |
 | `--version` | Print the tool's own version. |
@@ -38,8 +39,9 @@ Exit 2 has exactly six causes, and nothing else produces it:
 1. **The descriptor** is missing, cannot be parsed, has the wrong shape, or names a path that is absolute
    or escapes the repository.
 2. **The command line is invalid** — an unknown command or option, an unknown family in `--only`, or
-   `--only`, `--verify` or `--changelog-all` given to a command that does not take it.
-3. **`context` was given an identifier with no record.**
+   `--only`, `--verify` or `--changelog-all` given to a command that does not take it, or `next-id`
+   given a series the repository does not use.
+3. **`context` was given an identifier with no record,** an archived one included.
 4. **A `check` run in which no family ran** — every family `off`, for instance, or `--only` naming an
    off family. The tool verified nothing, which is a configuration failure rather than a clean pass.
 5. **Python is older than 3.11.** The tool reads nothing and prints one line naming the interpreter:
@@ -51,7 +53,9 @@ Exit 2 has exactly six causes, and nothing else produces it:
 A command-line error prints one line naming the problem. For a descriptor failure the report is the first
 line followed by `sdd-check: FAILED — <message>`, where the message names the file and the line, with no
 finding lines and no family lines. `context` given an unknown identifier prints that one line only, not a
-report. A run in which no family ran ends `sdd-check: FAILED — no family ran (<reasons>)` and never
+report; given an archived one, it prints the archive row first and ends
+`sdd-check: FAILED — <id> is archived; it has no record and no bundle`. A run in which no family ran
+ends `sdd-check: FAILED — no family ran (<reasons>)` and never
 prints `OK`.
 
 A missing map, a map that cannot be parsed, and a map that yields no records are **not** exit 2. Each is a
@@ -146,7 +150,7 @@ Default severity `error`. Enforces §5 (the index links and never duplicates) an
 
 ### tree-to-map
 
-- `tree-to-map` — under `check.code_roots` (default: the repository minus `docs/`, `.git/`, `vendor/`, `node_modules/`, every `paths.*`, the map at `traceability`, and the vendored gate at `check.script`, which is an artefact this repository carries rather than code it wrote), every token matching the repository's `REQ` pattern names a record (else error `unknown identifier cited`, or `cites <id>, which is archived` when the archive page lists it); a test file (a `check.test_globs` match) citing a `REQ` whose record lists no `tests` → warn. Files are those git tracks or does not ignore; without git, the whole tree. When roots are configured and none exists, the family is skipped with that reason and is not counted as run.
+- `tree-to-map` — under `check.code_roots` (default: the repository minus `docs/`, `.git/`, `vendor/`, `node_modules/`, every `paths.*`, the map at `traceability`, and the vendored gate at `check.script`, which is an artefact this repository carries rather than code it wrote), every token matching the repository's `REQ` pattern names a record (else error `unknown identifier cited`, or `cites <id>, which is archived` when the archive page lists it, except on a line in a released section of the changelog, which is history); a test file (a `check.test_globs` match) citing a `REQ` whose record lists no `tests` → warn. Files are those git tracks or does not ignore; without git, the whole tree. When roots are configured and none exists, the family is skipped with that reason and is not counted as run.
 
 Default severity `warn`. Enforces §5 (a published id is never invented or reused) and §8 (the chain runs both ways).
 
@@ -206,7 +210,7 @@ decision record with its id is a reuse).
 
 ### changelog
 
-- `changelog` — under `## [Unreleased]` in `check.changelog.path` (and every section with `--changelog-all`): each top-level bullet has at most `max_words` words, one sentence (a `.`, `!` or `?` followed by a space and a capital letter counts as a second), no rationale connector (` because `, ` so that `, ` in order to `), and at most four backticked tokens (an inventory). A `check.changelog.path` that names no file is an error at any severity other than `off`.
+- `changelog` — under `## [Unreleased]` in `check.changelog.path` (and every section with `--changelog-all`; a section is a heading whose text opens with `[`, and every one but `[Unreleased]` is released): each top-level bullet has at most `max_words` words, one sentence (a `.`, `!` or `?` followed by a space and a capital letter counts as a second), no rationale connector (` because `, ` so that `, ` in order to `), and at most four backticked tokens (an inventory). A `check.changelog.path` that names no file is an error at any severity other than `off`.
 
 Default severity `warn`. Enforces the changelog-bullet rule in [artefact-prose.md](artefact-prose.md).
 

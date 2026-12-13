@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Tools: `sdd-check next-id <series>` prints the next free identifier, counting the archive page, and `/sdd-specify` assigns identifiers with it.
+
+### Fixed
+- Tools: `sdd-check` keeps an archived identifier reserved: the `archive` error asks for another id, `context` prints its archive row, and released changelog sections stop warning.
+
 ## [0.24.0] - 2026-12-13
 
 A tidy pass for the normative documents, and a quality pass over how the skills and agents are written. `/sdd-scaffold --tidy` moves retired requirements and withdrawn ADRs to one archive page and compacts the rest, one commit per document, with `sdd-check rules-diff` and the document reviewer showing that no rule changed. The gate gains the `archive` and `citations` families; re-vendor it with `/sdd-scaffold --upgrade`, and expect new `citations` warnings until a tidy pass runs. No skill's workflow changes. Moving a repository from 0.23.x is described in `docs/upgrading.md`.
