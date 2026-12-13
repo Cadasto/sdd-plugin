@@ -2,6 +2,12 @@
 
 This page is for maintainers of a repository scaffolded by an earlier version of the plugin. It lists, per release, what changed for an existing repository and the steps to bring it up to date, by `/sdd-scaffold --upgrade` or by hand. A repository that has never been scaffolded starts from the [quick start](quick-start.md) instead.
 
+## From 0.25.0 to 0.26.0
+
+Run `/sdd-scaffold --upgrade` to re-vendor the gate. `sdd-check context <SPEC> §<N> [<part>]` prints one cited
+section or one named part of it. `sdd-check context <REQ>` now prints a canonical section over 16,000
+characters as its lead text and an outline: a script that reads the whole section from the bundle adds `--full`.
+
 ## From 0.24.0 to 0.25.0
 
 Run `/sdd-scaffold --upgrade` to re-vendor the gate. A line of a released changelog section that cites an archived

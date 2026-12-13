@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-13
+
+One cited section at a time. `sdd-check context <SPEC> §<N>` prints one section of a specification, or one named part of it, as prose cites them, and a section over 16,000 characters answers with its lead text and an outline of its parts, each with the command that prints it. `context <REQ>` follows the same rule, so a large canonical section no longer floods the bundle; `--full` prints it whole. Re-vendor the gate with `/sdd-scaffold --upgrade`.
+
 ### Added
 - Tools: `sdd-check context <SPEC> §<N> [<part>]` prints one cited section of a specification, or one named part of it, as prose cites them, with an outline past 16,000 characters.
 

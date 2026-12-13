@@ -44,7 +44,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 # Constants
 # ---------------------------------------------------------------------------
 
-__version__ = "0.25.0"
+__version__ = "0.26.0"
 
 #: Every family, in report order.
 FAMILIES = (
