@@ -4,13 +4,12 @@ A tidy pass makes the normative documents cheaper to read without changing what 
 with every delivery: a requirement retired in place, a superseded ADR kept as a stub, a rule restated
 beside its home, a paragraph that cites the same section three times. Each one is a file or a hop an agent
 pays for on every read. The pass removes them: archive the dead, then cut and compact one document at a
-time, each checked. It
-runs on request, never inside a delivery, so it costs a normal pull request nothing.
+time, each checked. It runs on request, never inside a delivery, so it costs a normal pull request nothing.
 
-`<check.script>`, `sdd-check <cmd>` and `<plugin-root>` mean what they mean in
-`skills/sdd-scaffold/SKILL.md`. The rules it applies have one home each: the archive in
-[sdd-methodology.md](sdd-methodology.md) §6, citations in [artefact-prose.md](artefact-prose.md), the
-gate's families and `rules-diff` in [sdd-check.md](sdd-check.md).
+`<check.script>` means what it means in [SKILL.md](../SKILL.md). Each rule the pass applies has one
+home: the archive in [sdd-methodology.md](../../../references/sdd-methodology.md) §6, citations in
+[artefact-prose.md](../../../references/artefact-prose.md), `sdd-check <cmd>`, the gate's families and
+`rules-diff` in [sdd-check.md](../../../references/sdd-check.md).
 
 ## The contract
 
@@ -18,7 +17,7 @@ gate's families and `rules-diff` in [sdd-check.md](sdd-check.md).
 or other value a caller builds against, no condition or exception of a binding sentence, and no § number;
 a § it removes keeps its number unused. Every exception is one `rules-diff` line the maintainer approves
 by name, and one approved exception makes the pull request full lane
-([sdd-methodology.md](sdd-methodology.md) §12); without one it is maintenance lane. It never hand-edits a
+([sdd-methodology.md](../../../references/sdd-methodology.md) §12); without one it is maintenance lane. It never hand-edits a
 generated block or a requirement's `status:` or `implementation:` line, and never touches a plan.
 
 ## Steps
@@ -45,8 +44,8 @@ generated block or a requirement's `status:` or `implementation:` line, and neve
    or `deprecated`, one commit each; each is an approved exception. Then it joins the mechanical list.
 
 3. **Archive — one commit.** Move each document on the list to the archive as
-   [sdd-methodology.md](sdd-methodology.md) §6 *The archive* says, writing the page from
-   [templates/archive.md](templates/archive.md) when it is missing. Delete a requirement's record, detail
+   [sdd-methodology.md](../../../references/sdd-methodology.md) §6 *The archive* says, writing the page from
+   [templates/archive.md](../../../references/templates/archive.md) when it is missing. Delete a requirement's record, detail
    file and section, and an ADR's file; `sdd-check generate` drops their index rows. A code comment citing
    an archived requirement names its successor instead, or loses the id when nothing replaced it; a test
    name carrying one is listed for the maintainer, never renamed unasked. `sdd-check rules-diff <base>`
@@ -57,7 +56,7 @@ generated block or a requirement's `status:` or `implementation:` line, and neve
 4. **Cut and compact — one commit per document,** specifications first, then requirement detail files,
    then ADRs. Same rules in fewer words:
    - each `citations` warning: keep the citation the sentence rests on and cut the rest
-     ([artefact-prose.md](artefact-prose.md) *One citation per source*);
+     ([artefact-prose.md](../../../references/artefact-prose.md) *One citation per source*);
    - restated upstream or standard text → a citation of it, and only this project's choice written;
    - an example, a reason or a known gap inside a list under a keyword sentence → after the list, or cut;
    - a rule stated in two places → it stays in its home, and the other place links to it;
@@ -73,7 +72,7 @@ generated block or a requirement's `status:` or `implementation:` line, and neve
 
    Then review that commit. Write `.sdd/tidy/<short-sha>.md` holding `git show <sha>` for its documents,
    the `rules-diff` lines for them and their reasons, and dispatch `sdd-doc-reviewer` in tidy mode,
-   report-only, with a brief naming the checkout, the profile and that file. A critical or important
+   report-only, with a brief naming the checkout, the profile, that file and the plugin's `references/review.md` path. A critical or important
    finding is fixed or the text restored, with the fix list applied, in one follow-up commit before the
    next document; one left open goes to the pull request's open questions.
 

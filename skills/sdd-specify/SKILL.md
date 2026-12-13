@@ -1,6 +1,6 @@
 ---
 name: sdd-specify
-description: This skill should be used when the user asks to "add a requirement", "retire a requirement", "write, extend, or amend a spec", "make this behaviour normative", "record or amend an ADR", "resolve a STRAND", "amend the constitution", or "write a knowledge-base page". Authors the REQ, the RFC-2119 SPEC §, the ADR or a knowledge-base page, assigning identifiers and wiring traceability. Not for building (sdd-deliver) or a drift audit (sdd-trace).
+description: This skill should be used when the user asks to "add a requirement", "retire a requirement", "write, extend, or amend a spec", "make this behaviour normative", "record or amend an ADR", "resolve a STRAND", "amend the constitution", or "write a knowledge-base page". Authors the REQ, the RFC-2119 SPEC §, the ADR or a knowledge-base page, assigning identifiers and wiring traceability. Not for building or a shipped-code fix (sdd-deliver), or a drift audit (sdd-trace).
 argument-hint: "<capability, behaviour, or decision to record> [REQ-id]"
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep
 ---
@@ -50,4 +50,3 @@ No descriptor: route to `/sdd-scaffold` and stop. Behaviour not yet explored: ex
 
 - [sdd-methodology.md](../../references/sdd-methodology.md) — §1a profiles, §3 document kinds, §4 RFC-2119, §5 identifiers and the canonical home, §6 status per kind.
 - [sdd-check.md](../../references/sdd-check.md) — what `generate` writes; what `map-schema` and `index-sync` check.
-- [templates/](../../references/templates/) · [traceability-schema.md](../../references/traceability-schema.md) · [cross-repo-gap.md](../../references/cross-repo-gap.md).

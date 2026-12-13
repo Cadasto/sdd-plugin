@@ -16,6 +16,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 - References: a superseded or deprecated ADR and a retired requirement move to the archive page at the next tidy pass, keeping their identifiers reserved.
+- Skills: a mode or a branch most runs skip moves out of `SKILL.md` into the skill's own `references/`: `sdd-scaffold`'s `upgrade.md`, `tidy.md` and `build-wiring.md`, `sdd-deliver`'s `parallel-waves.md` and `task-gate.md`, `sdd-triage`'s `backlog.md`; every `SKILL.md` but `sdd-deliver` is 1,000 words or fewer.
+- References: `scaffold-upgrade.md` moves to `skills/sdd-scaffold/references/upgrade.md`; top-level `references/` keeps what more than one component reads.
+- Skills: `sdd-deliver`, `sdd-triage`, `sdd-review` and `sdd-close` set their denser steps out as labelled lists, and `sdd-triage --backlog` and `sdd-deliver` link the rules `review.md` and `templates/brief.md` already hold instead of repeating them.
+- Skills: the descriptions draw their boundaries more sharply: `sdd-specify` hands a shipped-code fix to `sdd-deliver`, which also triggers on "implement REQ-…"; `sdd-close` hands the backlog harvest to `sdd-triage --backlog`; `sdd-review` triggers on reviewing what is new since the last pass.
+- Agents: `sdd-implementer`'s *When to invoke* names scenarios only, each rule kept in one section; the reviewers say the brief names `review.md`'s path; `sdd-doc-reviewer` lists its formal-profile findings one per line.
 
 ## [0.23.1] - 2026-12-12
 

@@ -304,7 +304,7 @@ same comparison during `check`, so a hand edit between the markers fails the gat
 ## rules-diff
 
 `sdd-check rules-diff <ref>` is the tidy pass's check that a rewrite kept its rules
-([scaffold-tidy.md](scaffold-tidy.md)). It reads every `requirement`, `specification`, `adr` and `constitution`
+([tidy.md](../skills/sdd-scaffold/references/tidy.md)). It reads every `requirement`, `specification`, `adr` and `constitution`
 document in the working tree and in an export of the merge base of `<ref>` and HEAD, and counts, per section, four
 things a rewrite must keep: the RFC-2119 keywords, the list items, the code spans and the numbers in prose.
 A section is keyed by the `§N` its heading carries, so a reworded title keeps its key; a heading without

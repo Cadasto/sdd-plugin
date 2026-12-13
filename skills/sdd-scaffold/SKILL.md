@@ -1,6 +1,6 @@
 ---
 name: sdd-scaffold
-description: This skill should be used when the user asks to "set up SDD", "initialize spec-driven development", "scaffold the docs tree", "add SDD structure to this repo", "upgrade the SDD scaffold", "re-vendor sdd-check", "tidy the specifications", "archive superseded ADRs", or "clean up redundant citations". Creates the docs/ tree, the .sdd.yaml descriptor, AGENTS.md, the process docs and the vendored gate, idempotently, on the formal or informative profile; --upgrade tops up an older scaffold; --tidy archives retired requirements and withdrawn ADRs, cuts repeated citations and compacts the normative documents without changing a rule. Not for authoring documents (sdd-specify) or a drift scan (sdd-trace).
+description: This skill should be used when the user asks to "set up SDD", "initialize spec-driven development", "scaffold the docs tree", "add SDD structure to this repo", "upgrade the SDD scaffold", "re-vendor sdd-check", "tidy the specifications", "archive superseded ADRs", or "clean up redundant citations". Creates the docs/ tree, descriptor, AGENTS.md, process docs and vendored gate, idempotently, on either profile; --upgrade tops up an older scaffold; --tidy archives retired documents and compacts the rest without changing a rule. Not for authoring documents (sdd-specify) or a drift scan (sdd-trace).
 argument-hint: "[profile: formal|informative] [req-style: area-prefixed|flat-numeric] [build tool: make|task|just|npm] [--upgrade | --tidy]"
 allowed-tools: Agent, Task, Read, Write, Edit, Bash, Glob, Grep, AskUserQuestion
 ---
@@ -45,19 +45,19 @@ Lay down the `docs/` tree, the descriptor, the governed `AGENTS.md`, the process
    **3c. Starter changelog.** If `check.changelog.path` (default `CHANGELOG.md`) does not exist, write exactly a `# Changelog` heading and an empty `## [Unreleased]` section.
 
    **3d. Ignore the scratch folder.** If `.gitignore` has neither a `/.sdd/` nor a `.sdd/` line, append `/.sdd/` (creating the file) and report it.
-4. **Write the governed entry point.** With no `AGENTS.md`, copy the template, drop its leading `<!-- Template: … -->` comment, and fill the identity and tooling placeholders from the descriptor; with one, report the SDD sections to merge and offer to add them. Fill the descriptor's `agents:` block. Suggest `reviewers` and `worker_skills` from the build manifests: `go.mod` suggests the block map `"**/*.go"`, `"**/go.mod"` → `go-coding:go-reviewer`, `[go-coding:go-coding]` and, in `docs/ai-workflow.md` § Orchestration, the code index `gosym -C <worktree> def|refs|impl|callers <Name>`, written once the maintainer confirms that plugin is installed; for other manifests, ask for the repository's own reviewer and code-index command, or leave the list empty (the per-task gate then reports itself unconfigured). Nothing dispatches an agent the descriptor does not name.
-5. **Wire the build gate.** Unless `<spec_check_target>` already runs `<check.script>` and `<ci_target>` runs it, wire them: `<spec_check_target>` running `python3 <check.script> selftest && python3 <check.script> check`, wired into `<ci_target>` — **make**: a `spec-check` rule among `ci`'s prerequisites; **task**: a task whose `cmds:` run both, in `ci`'s `deps:`; **just**: a recipe the `ci` recipe depends on; **npm**: a `"spec-check"` script the `"ci"` script runs with `npm run spec-check`. Propose the diff; never silently rewrite an existing build file.
+4. **Write the governed entry point.** With no `AGENTS.md`, copy the template, drop its leading `<!-- Template: … -->` comment, and fill the identity and tooling placeholders from the descriptor; with one, report the SDD sections to merge and offer to add them. Fill the descriptor's `agents:` block. Suggest `reviewers`, `worker_skills` and the code-index command from the build manifests, as [references/build-wiring.md § Reviewers](references/build-wiring.md#reviewers-and-the-code-index) says. Nothing dispatches an agent the descriptor does not name.
+5. **Wire the build gate.** Unless `<spec_check_target>` already runs `<check.script>` and `<ci_target>` runs it: `<spec_check_target>` runs `python3 <check.script> selftest && python3 <check.script> check`, and `<ci_target>` runs `<spec_check_target>`, in the build tool's own form ([references/build-wiring.md](references/build-wiring.md)). Propose the diff; never silently rewrite an existing build file.
 
    **5b. Generate, then check.** Run `python3 <check.script> generate --root .` and then `check --root .`, and read the output. Informative: both pass with the map families skipped. Formal: the starter map has no records, so both exit 1 on `map-schema` by design, and `generate` still writes the specifications and ADR indexes ([sdd-check.md](../../references/sdd-check.md#what-a-writing-run-refuses)). Without Python 3.11+, skip both and say so.
 6. **Report** created and skipped paths, the vendored version, and step 5b's output. When `check` failed only on the empty starter map, say that is the expected first state and name `/sdd-specify` next. On a top-up, when the plugin's tool is newer than `check.version` or the descriptor lacks a template key, name `/sdd-scaffold --upgrade` next.
 
 ## `--upgrade` — top up an existing repository
 
-Follow [scaffold-upgrade.md](../../references/scaffold-upgrade.md) in order. Touch no existing key or document body except what it proposes and the maintainer confirms; report what changed.
+Follow [references/upgrade.md](references/upgrade.md) in order. Touch no existing key or document body except what it proposes and the maintainer confirms; report what changed.
 
 ## `--tidy` — archive, cut, compact, keep every rule
 
-Follow [scaffold-tidy.md](../../references/scaffold-tidy.md) in order, as the orchestrator: same rules in fewer words and fewer files. The pass ends with a draft pull request whose `sdd-check rules-diff` lines each carry a reason, and changes a rule only where the maintainer approved that line.
+Follow [references/tidy.md](references/tidy.md) in order, as the orchestrator: the same rules in fewer words and fewer files, ending in a draft pull request where each `sdd-check rules-diff` line carries a reason and a rule changes only where the maintainer approved its line.
 
 ## Guardrails
 
@@ -66,5 +66,4 @@ Follow [scaffold-tidy.md](../../references/scaffold-tidy.md) in order, as the or
 
 ## Reference
 
-- [templates/](../../references/templates/) — every file this skill emits.
 - [traceability-schema.md](../../references/traceability-schema.md) — the `.sdd.yaml` and `traceability.yaml` schemas, the `check:` block included.
