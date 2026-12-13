@@ -1,6 +1,6 @@
 # sdd-check — the shared drift gate
 
-`sdd-check` is the shared drift gate. It is one Python file, vendored into a repository by `/sdd-scaffold` and run by the `spec-check` build target, so CI needs no plugin. It checks the traceability chain in both directions, lints the prose rules that can be checked mechanically, regenerates the derived indexes, prints a requirement's context bundle and the next free identifier, and tests itself.
+`sdd-check` is the shared drift gate. It is one Python file, vendored into a repository by `/sdd-scaffold` and run by the `spec-check` build target, so CI needs no plugin. It checks the traceability chain in both directions, lints the prose rules that can be checked mechanically, regenerates the derived indexes, prints a requirement's context bundle, a cited section and the next free identifier, and tests itself.
 
 Nothing installs an `sdd-check` executable. Throughout this document `sdd-check <cmd>` is shorthand for `python3 <check.script> <cmd> --root .`, where `<check.script>` is the vendored copy the descriptor names (`docs/.sdd.yaml` → `check.script`). A repository that has not vendored the gate runs `/sdd-scaffold --upgrade` before `check` — `check` run from the plugin's own copy fails the version pin, because that copy is not the one the descriptor pins. `generate`, `context` and `next-id` do not check the pin, so they may run from the plugin's copy. A report-only caller (`/sdd-trace`, the `sdd-traceability-auditor` agent) does not stop there: it reports `gate not vendored — run /sdd-scaffold --upgrade` as its first finding, runs the plugin's copy, and discounts only the `descriptor` version-pin finding. Without Python 3.11 or newer, a skill says so and leaves every generated block for the next run; it never hand-edits one.
 
@@ -10,7 +10,7 @@ Nothing installs an `sdd-check` executable. Throughout this document `sdd-check 
 |---|---|
 | `check` | Run the families. This is the default when no command is given. |
 | `generate [--verify]` | Rewrite every generated block, and the generated frontmatter lines, from the map. `--verify` reports what would change and writes nothing. |
-| `context <REQ>` | Print one requirement's context bundle — the index row, the traceability record, the canonical spec section, and any open strands ([sdd-methodology.md](sdd-methodology.md) §10). An id the archive page lists prints its archive row instead, field by field, and `sdd-check context <successor>` for each successor with a record. |
+| `context <REQ>` · `context <SPEC> §<N> [<part>]` | Print one requirement's context bundle — the index row, the traceability record, the canonical spec section, and any open strands ([sdd-methodology.md](sdd-methodology.md) §10) — or one section of a specification, cited as prose cites it: `SPEC-CONF §7.4` as one argument or two, the `§` optional, or a requirement id its heading names; a heading opens a section by the `check.rfc2119.sections` rule. A part name prints one part of that section: a heading inside it that opens no section, or a paragraph or list item that opens with a bold lead-in (`**Refusal order.**`, cited `§7 *Refusal order*`), up to the next heading or the next lead-in at its level. Its name is that text without a trailing parenthesised citation or link (`(ADR-0022)`, `(§7.4)`), which the outline shows and its command uses; the name, or the whole text, matches with case, emphasis, trailing punctuation and code-span markup ignored, and is looked for in the subsections when the section's own text lacks it. Over 16,000 characters, about half of what an agent's shell tool returns in one call, a section, the bundle's included, prints as its text up to its first part and an outline: each part, its size, its lines and the command that prints it; a part prints whole, and `--full` prints the section whole. An id the archive page lists prints its archive row instead, field by field, and `sdd-check context <successor>` for each successor with a record. |
 | `next-id <series>` | Print the next free identifier of a series: an area in `req_areas` with up to two sub-areas (`AUTH`, `NFR-SCAL`) on the area-prefixed style, `REQ` on the flat-numeric one, or `ADR`. It is one past the highest number the map, the requirements index, the decision records, the ADR index and the archive page hold, at `req_gap` spacing for a flat-numeric requirement. |
 | `rules-diff <ref>` | Compare each requirement, specification, ADR and constitution section with the merge base of `<ref>` and HEAD: its keywords, list items, code spans and numbers ([§ rules-diff](#rules-diff)). Exit 0 when none changed, 1 when one did. |
 | `selftest` | Run the tool against the fixtures it carries. |
@@ -23,7 +23,7 @@ changelog. `check --changed-since <ref>` runs the families a second time on an e
 `<ref>` and HEAD, and marks with `NEW` each finding that run did not report, wherever it shows: a changed
 line, a whole file, a record, a link a deletion broke. Line numbers are ignored in the comparison, so a
 finding that only moved is not new. The summary gains `(<k> new since <ref>)`; `--new-only` prints just
-those lines. A `<ref>` with no merge base git can find exits 2. `--verify` belongs to `generate` alone. Any of these given to a
+those lines. A `<ref>` with no merge base git can find exits 2. `--verify` belongs to `generate` alone, `--full` to `context`. Any of these given to a
 command that does not take it exits 2 with a message naming the flag and the command.
 
 ## Exit codes
@@ -39,9 +39,10 @@ Exit 2 has exactly six causes, and nothing else produces it:
 1. **The descriptor** is missing, cannot be parsed, has the wrong shape, or names a path that is absolute
    or escapes the repository.
 2. **The command line is invalid** — an unknown command or option, an unknown family in `--only`, or
-   `--only`, `--verify` or `--changelog-all` given to a command that does not take it, or `next-id`
-   given a series the repository does not use.
-3. **`context` was given an identifier with no record,** an archived one included.
+   `--only`, `--verify`, `--full` or `--changelog-all` given to a command that does not take it, `next-id`
+   given a series the repository does not use, or `context` given no section it can read as one.
+3. **`context` was given what the repository does not have:** an identifier with no record, an archived
+   one included; a specification, a section of it or a part name it lacks; or a part name two parts share.
 4. **A `check` run in which no family ran** — every family `off`, for instance, or `--only` naming an
    off family. The tool verified nothing, which is a configuration failure rather than a clean pass.
 5. **Python is older than 3.11.** The tool reads nothing and prints one line naming the interpreter:
@@ -53,7 +54,8 @@ Exit 2 has exactly six causes, and nothing else produces it:
 A command-line error prints one line naming the problem. For a descriptor failure the report is the first
 line followed by `sdd-check: FAILED — <message>`, where the message names the file and the line, with no
 finding lines and no family lines. `context` given an unknown identifier prints that one line only, not a
-report; given an archived one, it prints the archive row first and ends
+report, and so does one given an unknown specification, section or part, naming the specifications, the
+nearest section numbers or the section's parts; given an archived one, it prints the archive row first and ends
 `sdd-check: FAILED — <id> is archived; it has no record and no bundle`. A run in which no family ran
 ends `sdd-check: FAILED — no family ran (<reasons>)` and never
 prints `OK`.

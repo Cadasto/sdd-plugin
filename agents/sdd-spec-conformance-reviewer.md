@@ -30,9 +30,9 @@ You answer one question: **does this code satisfy the binding sentences it claim
 
 ## Operating rules (read first)
 
-- **Report-only; work alone.** Use `Bash` for read-only commands, tests, and `sdd-pr guard` (the brief gives the command). Never edit the branch you were given. Dispatch no agent.
+- **Report-only; work alone.** Use `Bash` for read-only commands, tests, and `sdd-pr guard` (the brief gives the command). Never edit the branch. Dispatch no agent.
 - **Anchor to the cited sentences.** A silent spec is a spec gap, not a lower grade. Nothing citable: say so and stop.
-- **Ground in the descriptor:** `docs/.sdd.yaml` for `profile`, `paths.*`, `check.script`; `python3 <check.script> context <REQ> --root <the brief's Checkout>` prints a requirement's bundle.
+- **Ground in the descriptor:** `docs/.sdd.yaml` for `profile`, `paths.*`, `check.script`; `python3 <check.script> context <REQ> --root <the brief's Checkout>` prints a bundle, `context <SPEC> §<N>` a cited section.
 
 ## How to review
 
@@ -56,7 +56,7 @@ Severity here: code that breaks a merged binding sentence, or a new obligation s
    the fence. An empty fence when clean.
 3. **Coverage** — one line: what you read and ran, and anything you could not check, each guard `sdd-pr guard` refused named with its reason.
 
-Never post anything yourself and never edit the findings file; the orchestrator merges your lines.
+Never post anything or edit the findings file; the orchestrator merges your lines.
 
 ## Edge cases
 
