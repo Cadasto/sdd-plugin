@@ -8,8 +8,9 @@ generated-block markers).
 
 Exit codes: 0 ran with no errors, 1 ran with at least one error, 2 could not configure
 itself or verified nothing: the descriptor is missing, unparseable, wrong-shape, or names a
-path outside the repository; the command line is invalid; ``context`` was given an id with
-no record; a ``check`` run in which no family ran; or Python is older than 3.11.
+path outside the repository; the command line is invalid, ``next-id`` given a series the
+repository does not use included; ``context`` was given an id with no record, an archived one
+included; a ``check`` run in which no family ran; or Python is older than 3.11.
 """
 
 import sys
@@ -2165,6 +2166,11 @@ def check_tree_to_map(ctx: Context, report: "Report") -> None:
         roots = [ctx.root]
     skip = _code_skip_set(desc)
     archived = {ident for ident, _ in archive_entries(ctx)}
+    # A released section of the changelog is history: it keeps the ids it shipped with.
+    changelog = desc.resolve(desc.changelog_path)
+    released: List[Tuple[int, int]] = []
+    if archived and changelog.is_file():
+        released = changelog_sections(ctx.read(changelog))[1]
     for path in _code_files(ctx, roots, skip):
         try:
             text = path.read_text(encoding="utf-8")
@@ -2174,15 +2180,19 @@ def check_tree_to_map(ctx: Context, report: "Report") -> None:
             continue
         rel = ctx.rel(path)
         is_test = any(fnmatch.fnmatch(path.name, glob) for glob in desc.test_globs)
+        history = released if rel == ctx.rel(changelog) else []
         seen = set()
         for lineno, line in enumerate(text.split("\n"), 1):
+            in_history = any(start < lineno < end for start, end in history)
             for match in pattern.finditer(line):
                 token = match.group(1)
                 if token in seen:
                     continue
+                record = ctx.records_by_id.get(token)
+                if record is None and token in archived and in_history:
+                    continue
                 seen.add(token)
                 anchor = "%s:%d" % (rel, lineno)
-                record = ctx.records_by_id.get(token)
                 if record is None and token in archived:
                     report.add(
                         "tree-to-map", level, anchor, "cites %s, which is archived; cite what replaced it" % token
@@ -2644,21 +2654,26 @@ def _adr_ids(ctx: Context) -> Dict[str, Path]:
     return found
 
 
-def archive_entries(ctx: Context) -> List[Tuple[str, int]]:
-    """Every identifier the archive page lists, with its line: the requirement or ADR id in
-    the first cell of a table row. No page, no entries."""
+def archive_rows(ctx: Context) -> List[Tuple[str, int, List[str], List[str]]]:
+    """Every row of the archive page, as ``(id, line, header cells, row cells)``: the
+    requirement or ADR id in the first cell of a table row. No page, no rows."""
     path = ctx.desc.archive_path()
     if not path.is_file():
         return []
     pattern = re.compile(
         r"(?<![0-9A-Za-z_-])(%s|%s)(?![0-9A-Za-z_-])" % (ctx.desc.req_pattern().pattern, _ADR_TOKEN)
     )
-    entries: List[Tuple[str, int]] = []
-    for lineno, _, cells in table_rows(ctx.read(path)):
+    rows: List[Tuple[str, int, List[str], List[str]]] = []
+    for lineno, header, cells in table_rows(ctx.read(path)):
         match = pattern.search(_cell_text(cells[0])) if cells else None
         if match:
-            entries.append((match.group(1), lineno))
-    return entries
+            rows.append((match.group(1), lineno, header, cells))
+    return rows
+
+
+def archive_entries(ctx: Context) -> List[Tuple[str, int]]:
+    """Every identifier the archive page lists, with its line."""
+    return [(ident, lineno) for ident, lineno, _, _ in archive_rows(ctx)]
 
 
 def check_archive(ctx: Context, report: "Report") -> None:
@@ -2692,14 +2707,16 @@ def check_archive(ctx: Context, report: "Report") -> None:
                 "archive",
                 level,
                 anchor,
-                "%s is archived and still has a record in the map; drop the record or the archive line" % ident,
+                "%s is archived, so its id is reserved, yet it still has a record in the map; a new "
+                "requirement takes another id, and an archived one's record is deleted" % ident,
             )
         if ident in live_adrs:
             report.add(
                 "archive",
                 level,
                 anchor,
-                "%s is archived and its decision record %s still exists; delete the file or the archive line"
+                "%s is archived, so its number is reserved, yet its decision record %s still exists; a new "
+                "decision takes the next free number, and an archived one's file is deleted"
                 % (ident, ctx.rel(live_adrs[ident])),
             )
     if not archived:
@@ -2901,6 +2918,23 @@ def _changelog_bullets(lines: List[Tuple[int, str]]) -> List[Tuple[int, str]]:
     return found
 
 
+def changelog_sections(text: str) -> Tuple[List[Tuple[int, int]], List[Tuple[int, int]]]:
+    """The line spans ``[start, end)`` of a changelog's version sections: the unreleased ones and
+    the released ones. A section is a heading whose text opens with ``[``; ``[Unreleased]`` is
+    unreleased, and every other one, ``[1.2.0] - 2026-01-01`` say, is released."""
+    found = headings(text)
+    total = len(text.split("\n"))
+    unreleased: List[Tuple[int, int]] = []
+    released: List[Tuple[int, int]] = []
+    for index, entry in enumerate(found):
+        title = entry[2].strip()
+        if not title.startswith("["):
+            continue
+        bucket = unreleased if title.lower().startswith("[unreleased]") else released
+        bucket.append(_heading_span(found, index, total))
+    return unreleased, released
+
+
 def check_changelog(ctx: Context, report: "Report") -> None:
     """Every changelog bullet is one short sentence that states the change and stops."""
     desc = ctx.desc
@@ -2914,21 +2948,13 @@ def check_changelog(ctx: Context, report: "Report") -> None:
         report.skip("changelog", "the changelog is waived")
         return
     text = ctx.read(path)
-    found = headings(text)
-    total = len(text.split("\n"))
     content = _content_lines(text, False)
-    sections = [
-        (index, entry) for index, entry in enumerate(found) if entry[2].strip().startswith("[")
-    ]
-    unreleased = [
-        pair for pair in sections if pair[1][2].strip().lower().startswith("[unreleased]")
-    ]
+    unreleased, released = changelog_sections(text)
     if not unreleased:
         report.add("changelog", "NOTE", rel, "no Unreleased section to lint")
-    chosen = sections if ctx.changelog_all else unreleased
+    chosen = sorted(unreleased + released) if ctx.changelog_all else unreleased
     bullets: List[Tuple[int, str]] = []
-    for index, _entry in chosen:
-        start, end = _heading_span(found, index, total)
+    for start, end in chosen:
         bullets.extend(
             _changelog_bullets([pair for pair in content if start < pair[0] < end])
         )
@@ -4447,7 +4473,9 @@ def run_context(root: Path, requirement: str) -> int:
     A missing or unparseable descriptor fails exactly as ``check`` fails it (exit 2). A
     map that will not load is reported through the same ``map-schema`` finding
     ``generate`` reports (exit 1) — that is a configuration failure, not "no such
-    requirement". Only a real unknown id, with the map loaded, is `no record` (exit 2).
+    requirement". Only a real unknown id, with the map loaded, is `no record` (exit 2); an id
+    the archive page lists prints its archive row first and still exits 2, since it has no
+    record and no bundle.
     """
     root = Path(root)
     desc, message = _load_descriptor(root)
@@ -4464,9 +4492,91 @@ def run_context(root: Path, requirement: str) -> int:
         return report.exit_code()
     ctx = Context(root, desc, records)
     if requirement not in ctx.records_by_id:
-        print("sdd-check: FAILED — no record for %s" % requirement)
+        archived = archived_note(ctx, requirement)
+        if archived:
+            print(archived)
+            print("sdd-check: FAILED — %s is archived; it has no record and no bundle" % requirement)
+        else:
+            print("sdd-check: FAILED — no record for %s" % requirement)
         return 2
     print(context_bundle(ctx, requirement))
+    return 0
+
+
+def archived_note(ctx: Context, ident: str) -> Optional[str]:
+    """Where an archived identifier went: its archive row, field by field, and the command
+    that prints each successor's bundle. None when the archive page does not list it."""
+    for listed, lineno, header, cells in archive_rows(ctx):
+        if listed != ident:
+            continue
+        out = ["%s is archived (%s:%d)" % (ident, ctx.rel(ctx.desc.archive_path()), lineno)]
+        for name, cell in zip(header[1:], cells[1:]):
+            value = _cell_text(_INLINE_LINK_RE.sub(r"\1", cell))
+            out.append("%s: %s" % (_cell_text(name), value or "none"))
+        pattern = re.compile(r"(?<![0-9A-Za-z_-])(%s)(?![0-9A-Za-z_-])" % ctx.desc.req_pattern().pattern)
+        successors = [m for cell in cells[1:] for m in pattern.findall(cell) if m in ctx.records_by_id]
+        for successor in dict.fromkeys(successors):
+            out.append("Successor: sdd-check context %s" % successor)
+        return "\n".join(out)
+    return None
+
+
+def next_identifier(ctx: Context, series: str) -> Optional[str]:
+    """The next free identifier of a series: ``ADR``, ``REQ`` on the flat-numeric style, or an
+    area with its sub-areas (``AUTH``, ``NFR-SCAL``) on the area-prefixed one. Every id the map,
+    the index, the decision records and the archive page hold is taken, so the next one is past
+    all of them; a flat-numeric one keeps the ``req_gap`` spacing. None when the series is not
+    one this repository uses."""
+    desc = ctx.desc
+    step = 1
+    if series == "ADR":
+        prefix, width, index = "ADR-", 4, desc.adr_index_path()
+        taken = list(_adr_ids(ctx))
+    else:
+        if desc.req_style == "flat-numeric":
+            if series != "REQ":
+                return None
+            prefix = "REQ-"
+            step = desc.req_gap if isinstance(desc.req_gap, int) and desc.req_gap > 0 else 1
+        elif re.fullmatch(r"[A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*){0,2}", series) and (
+            series.split("-")[0] in desc.req_areas
+        ):
+            prefix = "REQ-%s-" % series
+        else:
+            return None
+        width, index = 3, desc.requirements_index_path()
+        taken = list(ctx.records_by_id)
+    taken += [ident for ident, _ in archive_entries(ctx)]
+    if index.is_file():
+        taken.append(ctx.read(index))
+    number = re.compile(r"(?<![0-9A-Za-z_-])%s(\d+)(?![0-9A-Za-z_-])" % re.escape(prefix))
+    found = [digits for text in taken for digits in number.findall(text)]
+    width = max([width] + [len(digits) for digits in found])
+    highest = max([0] + [int(digits) for digits in found])
+    return "%s%0*d" % (prefix, width, (highest // step + 1) * step)
+
+
+def run_next_id(root: Path, series: str) -> int:
+    """CLI wiring for ``next-id <AREA|REQ|ADR>``: loads like ``context``, prints one id."""
+    root = Path(root)
+    desc, message = _load_descriptor(root)
+    if message:
+        print(Report.fatal(message).render(root))
+        return 2
+    report = Report()
+    report.profile = desc.profile
+    records, map_ok = _load_records_or_report(desc, report)
+    if not map_ok:
+        report.record_count = len(records)
+        report.mark_run("map-schema")
+        print(report.render(root))
+        return report.exit_code()
+    found = next_identifier(Context(root, desc, records), series)
+    if found is None:
+        expected = "REQ or ADR" if desc.req_style == "flat-numeric" else "ADR or an area in req_areas"
+        print("sdd-check: next-id takes %s, not '%s'" % (expected, series))
+        return 2
+    print(found)
     return 0
 
 
@@ -5091,13 +5201,14 @@ def run_selftest(root: Path) -> int:
 # Command line
 # ---------------------------------------------------------------------------
 
-COMMANDS = ("check", "generate", "context", "rules-diff", "selftest")
+COMMANDS = ("check", "generate", "context", "next-id", "rules-diff", "selftest")
 
-USAGE = """usage: sdd-check [check|generate|context|rules-diff|selftest] [options]
+USAGE = """usage: sdd-check [check|generate|context|next-id|rules-diff|selftest] [options]
 
   check [--root DIR] [--only fam[,fam]] [--changelog-all] [--changed-since REF [--new-only]]
   generate [--root DIR] [--verify]
   context <REQ> [--root DIR]
+  next-id <AREA|REQ|ADR> [--root DIR]
   rules-diff <REF> [--root DIR]
   selftest [--root DIR]
   --version
@@ -5105,8 +5216,8 @@ USAGE = """usage: sdd-check [check|generate|context|rules-diff|selftest] [option
 sdd-check is the shared drift gate. It is one Python file, vendored into a repository by
 /sdd-scaffold and run by the spec-check build target, so CI needs no plugin. It checks
 the traceability chain in both directions, lints the prose rules that can be checked
-mechanically, regenerates the derived indexes, prints a requirement's context bundle,
-and tests itself.
+mechanically, regenerates the derived indexes, prints a requirement's context bundle
+and the next free identifier, and tests itself.
 """
 
 
@@ -5208,6 +5319,11 @@ def main(argv=None) -> int:
             print("sdd-check: context takes exactly one requirement id")
             return 2
         return run_context(root, positional[0])
+    if command == "next-id":
+        if len(positional) != 1:
+            print("sdd-check: next-id takes exactly one area, REQ or ADR")
+            return 2
+        return run_next_id(root, positional[0])
     if command == "rules-diff":
         if len(positional) != 1:
             print("sdd-check: rules-diff takes exactly one ref")

@@ -3822,6 +3822,136 @@ class TestArchiveFamily(BaselineCase):
         self.assert_clean(sdd_check.run_check(self.tmp, only=None, changelog_all=False))
 
 
+class TestArchivedIdentifiersStayTaken(BaselineCase):
+    """An archived identifier is reserved: the next id skips it, the gate's fix for a reuse
+    is another id, `context` names where it went, and released history keeps it."""
+
+    ROW = "| REQ-FOUND-002 | Old boundary | 2026-01-01 | folded into its successor | REQ-FOUND-001 |"
+    HEAD = ARCHIVE_HEAD.replace(
+        "| ID | Title | Why | Replaced by |\n|---|---|---|---|\n",
+        "| ID | Title | Archived | Why | Replaced by |\n|---|---|---|---|---|\n",
+    )
+
+    def archive(self, *rows):
+        self.write(ARCHIVE_REL, self.HEAD + "".join(row + "\n" for row in rows))
+
+    def run_main(self, argv):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = sdd_check.main([str(a) for a in argv] + ["--root", str(self.tmp)])
+        return code, buffer.getvalue()
+
+    # --- the next identifier skips the archive ---------------------------------
+    def test_next_id_skips_an_archived_requirement(self):
+        self.archive(self.ROW)
+        self.assertEqual((0, "REQ-FOUND-003\n"), self.run_main(["next-id", "FOUND"]))
+
+    def test_next_id_for_an_area_whose_only_ids_are_archived(self):
+        self.edit("docs/.sdd.yaml", "req_areas: [FOUND]", "req_areas: [FOUND, OPS]")
+        self.archive(
+            "| REQ-OPS-001 | a | 2026-01-01 | b | nothing |", "| REQ-OPS-002 | a | 2026-01-01 | b | nothing |"
+        )
+        self.assertEqual((0, "REQ-OPS-003\n"), self.run_main(["next-id", "OPS"]))
+
+    def test_next_id_for_a_fresh_area_and_a_sub_area(self):
+        self.edit("docs/.sdd.yaml", "req_areas: [FOUND]", "req_areas: [FOUND, OPS]")
+        self.assertEqual((0, "REQ-OPS-001\n"), self.run_main(["next-id", "OPS"]))
+        self.assertEqual((0, "REQ-FOUND-ENV-001\n"), self.run_main(["next-id", "FOUND-ENV"]))
+
+    def test_next_id_for_a_decision_counts_files_and_the_archive(self):
+        self.write("docs/adr/0003-a.md", ADR_0007.replace("0007", "0003"))
+        self.archive("| ADR-0007 | Read the environment | 2026-01-01 | superseded | ADR-0003 |")
+        self.assertEqual((0, "ADR-0008\n"), self.run_main(["next-id", "ADR"]))
+
+    def test_next_id_on_flat_numeric_keeps_the_gap(self):
+        self.edit("docs/.sdd.yaml", "req_style: area-prefixed\n  req_areas: [FOUND]\n", "req_style: flat-numeric\n")
+        self.edit("docs/.sdd.yaml", "excluded_areas: [BENCH]\n", "")
+        self.archive("| REQ-020 | a | 2026-01-01 | b | nothing |")
+        self.assertEqual((0, "REQ-030\n"), self.run_main(["next-id", "REQ"]))
+
+    def test_next_id_refuses_an_area_the_repository_does_not_use(self):
+        for area in ("BENCH", "NOPE", "found"):
+            code, out = self.run_main(["next-id", area])
+            self.assertEqual(2, code, out)
+            self.assertIn(area, out)
+
+    # --- the gate's fix for a reuse is another id -----------------------------
+    def test_a_record_reusing_an_archived_id_is_told_to_take_another(self):
+        self.archive("| REQ-FOUND-001 | Environment boundary | 2026-01-01 | withdrawn | nothing |")
+        finding = self.assert_finding(self.run_only("archive"), "still has a record in the map")
+        self.assertIn("reserved", finding.message)
+        self.assertIn("another id", finding.message)
+        self.assertNotIn("archive line", finding.message)
+
+    def test_a_decision_record_reusing_an_archived_number_is_told_to_take_another(self):
+        self.write("docs/adr/0007-read-the-environment.md", ADR_0007)
+        self.archive("| ADR-0007 | Read the environment | 2026-01-01 | superseded | ADR-0009 |")
+        finding = self.assert_finding(self.run_only("archive"), "still exists")
+        self.assertIn("reserved", finding.message)
+        self.assertIn("next free number", finding.message)
+        self.assertNotIn("archive line", finding.message)
+
+    # --- context on an archived id ----------------------------------------------
+    def test_context_on_an_archived_id_prints_its_row_and_the_successor(self):
+        self.archive(self.ROW)
+        code, out = self.run_main(["context", "REQ-FOUND-002"])
+        self.assertEqual(2, code, out)
+        self.assertNotIn("no record for", out)
+        self.assertIn("REQ-FOUND-002 is archived", out)
+        self.assertIn("Title: Old boundary", out)
+        self.assertIn("Archived: 2026-01-01", out)
+        self.assertIn("Why: folded into its successor", out)
+        self.assertIn("Replaced by: REQ-FOUND-001", out)
+        self.assertIn("context REQ-FOUND-001", out)
+
+    def test_context_on_an_archived_id_with_no_successor(self):
+        self.archive("| REQ-FOUND-002 | Old boundary | 2026-01-01 | withdrawn | nothing |")
+        code, out = self.run_main(["context", "REQ-FOUND-002"])
+        self.assertEqual(2, code, out)
+        self.assertIn("REQ-FOUND-002 is archived", out)
+        self.assertNotIn("context REQ-", out)
+
+    # --- released changelog sections are history ----------------------------
+    def test_a_released_changelog_section_keeps_its_archived_ids(self):
+        self.archive(self.ROW, "| REQ-FOUND-003 | Older | 2026-01-01 | withdrawn | nothing |")
+        self.write(
+            "CHANGELOG.md",
+            "# Changelog\n\n## [Unreleased]\n\n### Added\n- Config: REQ-FOUND-002 is cited here.\n\n"
+            "## [0.1.0] - 2026-01-01\n\n### Added\n- Config: the old boundary (REQ-FOUND-003).\n",
+        )
+        report = self.run_only("tree-to-map")
+        archived = [f for f in report.findings if "which is archived" in f.message]
+        self.assertEqual(["CHANGELOG.md:6"], [f.anchor for f in archived], report.render(self.tmp))
+
+    def test_a_released_line_before_the_unreleased_one_still_lets_it_warn(self):
+        self.archive(self.ROW)
+        self.write(
+            "CHANGELOG.md",
+            "# Changelog\n\n## [0.1.0] - 2026-01-01\n\n- Config: the old boundary (REQ-FOUND-002).\n\n"
+            "## [Unreleased]\n\n- Config: REQ-FOUND-002 again.\n",
+        )
+        report = self.run_only("tree-to-map")
+        archived = [f.anchor for f in report.findings if "which is archived" in f.message]
+        self.assertEqual(["CHANGELOG.md:9"], archived, report.render(self.tmp))
+
+    def test_only_released_history_cites_it_and_the_run_is_clean(self):
+        self.archive(self.ROW)
+        self.write(
+            "CHANGELOG.md",
+            "# Changelog\n\n## [Unreleased]\n\n## [0.1.0] - 2026-01-01\n\n- Config: REQ-FOUND-002 landed.\n",
+        )
+        self.assert_clean(self.run_only("tree-to-map"))
+
+    def test_an_unknown_id_in_released_history_still_warns(self):
+        self.write("CHANGELOG.md", "# Changelog\n\n## [0.1.0] - 2026-01-01\n\n- Config: REQ-FOUND-077 landed.\n")
+        self.assert_finding(self.run_only("tree-to-map"), "unknown identifier cited: REQ-FOUND-077", level="WARN")
+
+    def test_another_file_citing_an_archived_id_still_warns(self):
+        self.archive(self.ROW)
+        self.write("NOTES.md", "## [0.1.0] - 2026-01-01\n\n- REQ-FOUND-002 landed.\n")
+        self.assert_finding(self.run_only("tree-to-map"), "cites REQ-FOUND-002, which is archived", level="WARN")
+
+
 # ---------------------------------------------------------------------------
 # rules-diff — what a rewrite did to keywords, code spans and numbers
 # ---------------------------------------------------------------------------
