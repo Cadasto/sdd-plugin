@@ -3664,6 +3664,253 @@ class TestContextBundle(BaselineCase):
 
 
 # ---------------------------------------------------------------------------
+# context for one section, or one named part of it
+# ---------------------------------------------------------------------------
+CONF_REL = "docs/specifications/conf.md"
+#: Ten thousand characters of prose, so two of them put a section past the budget.
+FILLER = "This sentence fills the section out. " * 270
+CONF_SPEC = """---
+kind: specification
+spec: SPEC-CONF
+status: draft
+mode: spec-first
+---
+
+# SPEC-CONF — Conformance
+
+The opening paragraph.
+
+## §1 — Refusals
+
+The engine refuses a query it cannot run.
+
+**Refusal order.** The engine refuses in this order:
+
+- **Parse.** A query that does not parse answers 400.
+- **Type.** A query wrong by the model answers 400.
+
+**`If-Match` header:** A write without it answers 428.
+
+**Example.** One example.
+
+1. **Example.** A nested example with the same name.
+
+## §2 — Paths
+
+The paths of the model.
+
+### §2.1 — Grammar
+
+The grammar of a path.
+
+### §2.2 — Predicates
+
+The predicates of a path.
+
+**Paths.** A path is read from its root.
+
+## §4 — Large
+
+The lead of the large section.
+
+**Big item.** %s
+
+### Examples
+
+An example without a number of its own.
+
+### §4.1 — Part one
+
+%s
+
+## §3 — Last
+
+The last section.
+
+Its final line.""" % (FILLER, FILLER)
+
+
+class TestContextSection(BaselineCase):
+    def setUp(self):
+        super().setUp()
+        self.write(CONF_REL, CONF_SPEC)
+
+    def run_main(self, argv):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = sdd_check.main(argv + ["--root", str(self.tmp)])
+        return code, buffer.getvalue()
+
+    def assert_runs(self, argv):
+        code, out = self.run_main(argv)
+        self.assertEqual(0, code, out)
+        return out
+
+    # --- a section by its citation ----------------------------------------
+    def test_a_section_prints_its_path_heading_and_text_only(self):
+        out = self.assert_runs(["context", "SPEC-CONF", "§1"])
+        first = out.split("\n")[0]
+        self.assertEqual("%s:%d-%d" % (CONF_REL, self.line_of(CONF_REL, "## §1"),
+                                       self.line_of(CONF_REL, "A nested example")), first)
+        self.assertIn("## §1 — Refusals", out)
+        self.assertIn("**Refusal order.**", out)
+        self.assertNotIn("## §2", out)
+        self.assertNotIn("The paths of the model", out)
+
+    def test_the_citation_is_accepted_as_prose_writes_it(self):
+        expected = self.assert_runs(["context", "SPEC-CONF", "§2.1"])
+        for argv in (["context", "SPEC-CONF §2.1"], ["context", "SPEC-CONF", "2.1"],
+                     ["context", "SPEC-CONF", "§ 2.1"], ["context", "spec-conf", "§2.1"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(expected, self.assert_runs(argv))
+
+    def test_a_nested_subsection_stops_at_its_sibling(self):
+        out = self.assert_runs(["context", "SPEC-CONF", "§2.1"])
+        self.assertIn("The grammar of a path.", out)
+        self.assertNotIn("§2.2", out)
+        self.assertNotIn("The paths of the model", out)
+
+    def test_a_parent_section_holds_its_subsections(self):
+        out = self.assert_runs(["context", "SPEC-CONF", "§2"])
+        self.assertIn("### §2.1 — Grammar", out)
+        self.assertIn("**Paths.** A path is read from its root.", out)
+        self.assertNotIn("§4", out)
+
+    def test_the_last_section_runs_to_the_end_of_the_file(self):
+        out = self.assert_runs(["context", "SPEC-CONF", "§3"])
+        self.assertTrue(out.rstrip("\n").endswith("Its final line."), out)
+        self.assertNotIn("§2", out)
+
+    # --- a named part ------------------------------------------------------
+    def test_a_named_item_runs_from_its_lead_in_to_the_next_sibling(self):
+        out = self.assert_runs(["context", "SPEC-CONF", "§1", "Refusal order"])
+        self.assertIn("**Refusal order.** The engine refuses in this order:", out)
+        self.assertIn("- **Type.** A query wrong by the model answers 400.", out)
+        self.assertNotIn("If-Match", out)
+        self.assertNotIn("The engine refuses a query it cannot run.", out)
+        self.assertIn("(in ## §1 — Refusals)", out.split("\n")[0])
+
+    def test_a_list_item_ends_at_its_sibling(self):
+        out = self.assert_runs(["context", "SPEC-CONF", "§1", "Parse"])
+        self.assertIn("A query that does not parse answers 400.", out)
+        self.assertNotIn("Type", out)
+
+    def test_an_item_name_matches_as_a_citation_writes_it(self):
+        expected = self.assert_runs(["context", "SPEC-CONF", "§1", "Refusal order"])
+        for argv in (["context", "SPEC-CONF", "§1", "refusal ORDER."],
+                     ["context", "SPEC-CONF", "§1", "*Refusal order*"],
+                     ["context", "SPEC-CONF §1 *Refusal order*"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(expected, self.assert_runs(argv))
+        out = self.assert_runs(["context", "SPEC-CONF", "§1", "If-Match header"])
+        self.assertIn("A write without it answers 428.", out)
+
+    def test_an_item_in_a_subsection_is_found_from_its_parent(self):
+        out = self.assert_runs(["context", "SPEC-CONF", "§2", "Paths"])
+        self.assertIn("A path is read from its root.", out)
+        self.assertIn("(in ### §2.2 — Predicates)", out.split("\n")[0])
+
+    def test_an_ambiguous_item_name_exits_two_and_lists_the_names(self):
+        code, out = self.run_main(["context", "SPEC-CONF", "§1", "Example"])
+        self.assertEqual(2, code, out)
+        self.assertEqual(1, len(out.strip().split("\n")), out)
+        self.assertIn("2 parts named 'Example'", out)
+        self.assertIn("Refusal order", out)
+
+    def test_an_unknown_item_name_exits_two_and_lists_the_names(self):
+        code, out = self.run_main(["context", "SPEC-CONF", "§1", "Ordering"])
+        self.assertEqual(2, code, out)
+        self.assertEqual(1, len(out.strip().split("\n")), out)
+        self.assertIn("no part named 'Ordering'", out)
+        self.assertIn("Refusal order, Parse, Type, If-Match header, Example", out)
+
+    # --- the budget --------------------------------------------------------
+    def test_a_section_over_the_budget_prints_its_lead_and_an_outline(self):
+        out = self.assert_runs(["context", "SPEC-CONF", "§4"])
+        self.assertLess(len(out), sdd_check.CONTEXT_BUDGET)
+        self.assertIn("## §4 — Large", out)
+        self.assertIn("The lead of the large section.", out)
+        self.assertNotIn(FILLER, out)
+        self.assertIn("over the 16,000-character budget", out)
+        self.assertIn("sdd-check context SPEC-CONF §4 'Big item'", out)
+        self.assertIn("sdd-check context SPEC-CONF §4 Examples", out)
+        self.assertIn("sdd-check context SPEC-CONF §4.1", out)
+        first = self.line_of(CONF_REL, "**Big item.**")
+        self.assertIn("lines %d-%d" % (first, first), out)
+
+    def test_every_outlined_command_fetches_its_part(self):
+        for argv in (["context", "SPEC-CONF", "§4", "Big item"], ["context", "SPEC-CONF", "§4", "Examples"],
+                     ["context", "SPEC-CONF", "§4.1"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(0, self.run_main(argv)[0])
+        self.assertIn("An example without a number", self.assert_runs(["context", "SPEC-CONF", "§4", "Examples"]))
+
+    def test_full_prints_the_whole_section(self):
+        out = self.assert_runs(["context", "SPEC-CONF", "§4", "--full"])
+        self.assertEqual(2, out.count(FILLER.strip()))
+        self.assertNotIn("budget", out)
+
+    def test_the_bundle_keeps_a_section_under_the_budget_as_it_was(self):
+        out = self.assert_runs(["context", "REQ-FOUND-001"])
+        self.assertIn("Canonical section\n%s\n\n## §1 — Boundary (REQ-FOUND-001)\n\n**Implements:**" % SPEC_REL, out)
+        self.assertNotIn("budget", out)
+
+    def test_the_bundle_outlines_a_canonical_section_over_the_budget(self):
+        self.write(SPEC_REL, (self.tmp / SPEC_REL).read_text(encoding="utf-8")
+                   + "\n**Big rule.** %s\n\n**Small rule.** It stays small.\n" % (FILLER * 2))
+        out = self.assert_runs(["context", "REQ-FOUND-001"])
+        self.assertNotIn(FILLER, out)
+        self.assertIn("sdd-check context SPEC-ENV §1 'Big rule'", out)
+        self.assertIn("sdd-check context SPEC-ENV §1 'Small rule'", out)
+        self.assertIn("Acceptance criteria\n- A start with every declared variable set is accepted.", out)
+        full = self.assert_runs(["context", "REQ-FOUND-001", "--full"])
+        self.assertIn(FILLER, full)
+        self.assertNotIn("budget", full)
+
+    # --- errors ------------------------------------------------------------
+    def test_an_unknown_specification_exits_two_naming_those_there_are(self):
+        code, out = self.run_main(["context", "SPEC-NOPE", "§1"])
+        self.assertEqual(2, code, out)
+        self.assertEqual(1, len(out.strip().split("\n")), out)
+        self.assertIn("no specification SPEC-NOPE", out)
+        self.assertIn("SPEC-CONF, SPEC-ENV", out)
+
+    def test_an_unknown_section_exits_two_naming_the_nearest(self):
+        for wanted, nearest in (("§2.7", "§2.1, §2.2"), ("§9", "§1, §2, §3, §4"), ("§1.3", "§1, §2, §3, §4")):
+            with self.subTest(wanted=wanted):
+                code, out = self.run_main(["context", "SPEC-CONF", wanted])
+                self.assertEqual(2, code, out)
+                self.assertEqual(1, len(out.strip().split("\n")), out)
+                self.assertIn("SPEC-CONF has no %s; nearest: %s" % (wanted, nearest), out)
+
+    def test_a_malformed_citation_is_a_command_line_error(self):
+        for argv, message in ((["context", "SPEC-CONF"], "a specification and a section"),
+                              (["context", "SPEC-CONF", "seven"], "'seven' is not a section"),
+                              (["context", "SPEC-CONF", "§1", "Parse", "Type"], "one part name"),
+                              (["check", "--full"], "--full applies to 'context' only")):
+            with self.subTest(argv=argv):
+                code, out = self.run_main(argv)
+                self.assertEqual(2, code, out)
+                self.assertIn(message, out)
+
+    def test_a_section_needs_no_map_and_no_version_pin(self):
+        (self.tmp / MAP_REL).unlink()
+        self.edit(sdd_check.DESCRIPTOR_REL, 'version: "%s"' % sdd_check.__version__, 'version: "0.0.1"')
+        self.assertIn("The grammar of a path.", self.assert_runs(["context", "SPEC-CONF", "§2.1"]))
+
+    def test_the_requirement_id_heading_style_cites_a_section_by_its_id(self):
+        self.edit(sdd_check.DESCRIPTOR_REL, '    probes_catalogue: ""',
+                  '    probes_catalogue: ""\n    rfc2119:\n      sections: requirement-id')
+        self.edit(SPEC_REL, "## §1 — Boundary (REQ-FOUND-001)", "## Boundary (REQ-FOUND-001)")
+        out = self.assert_runs(["context", "SPEC-ENV", "REQ-FOUND-001"])
+        self.assertIn("## Boundary (REQ-FOUND-001)", out)
+        self.assertIn("MUST refuse to start", out)
+        # A § heading opens no section under this rule, so it is not cited by its number.
+        code, out = self.run_main(["context", "SPEC-CONF", "§1"])
+        self.assertEqual(2, code, out)
+
+
+# ---------------------------------------------------------------------------
 # The built-in selftest
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------

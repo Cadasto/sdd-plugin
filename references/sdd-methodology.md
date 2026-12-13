@@ -299,7 +299,7 @@ the specification's *Known gaps*, or, when it is about code, a line in `docs/bac
 ## 10. Agent affordances
 
 - **`AGENTS.md` is the single governed entry point** — a thin 1-page map that **defers to the canonical docs rather than duplicating them.** Per-agent files (`.claude/CLAUDE.md`, etc.) stay tiny and point back to it.
-- **One-shot context bundle** — `sdd-check context <REQ>` assembles, in one shot, the index row + traceability block + canonical spec excerpt + any open strands, so an agent never has to grep the whole tree. `/sdd-trace` is the in-session caller.
+- **One-shot context bundle** — `sdd-check context <REQ>` assembles, in one shot, the index row + traceability block + canonical spec excerpt (an outline when it is long) + any open strands, and `sdd-check context <SPEC> §<N> [<part>]` prints one cited section or one named part of it, so an agent never has to grep the whole tree or guess a line range. `/sdd-trace` is the in-session caller.
 - **A published agent loop** (`ai-workflow.md`): locate the `REQ` → follow to its canonical spec → look up ground truth (never guess) → cite identifiers → don't decide open questions in code → verify with the full gate.
 - **Name an authoritative ground-truth source for domain facts and forbid guessing them.** Every domain has a "look it up" rule; the source is declared in `.sdd.yaml` (`ground_truth`), as one source or an ordered list consulted first to last — and a local checkout is a cache, not the basis of a claim.
 - **Cross-repo disagreement.** For a dependency this repository consumes, the upstream's semantics are

@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Tools: `sdd-check context <SPEC> §<N> [<part>]` prints one cited section of a specification, or one named part of it, as prose cites them, with an outline past 16,000 characters.
+
+### Changed
+- Tools: `sdd-check context <REQ>` prints a canonical section over 16,000 characters as its lead text and an outline of its parts; `--full` prints it whole.
+
 ## [0.25.0] - 2026-12-13
 
 Archived identifiers stay reserved. `sdd-check next-id` gives the next free identifier, counting the archive page, and `/sdd-specify` assigns identifiers with it; the `archive` error no longer offers deleting the archive line, `context` on an archived id prints its archive row, and released changelog sections stop warning about the ids they cite. Re-vendor the gate with `/sdd-scaffold --upgrade`; no skill's workflow changes.

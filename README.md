@@ -100,7 +100,7 @@ Claude Code enforces these grants. Cursor's subagent frontmatter carries no tool
 
 ### The gate
 
-`sdd-check` is the plugin's drift gate: one vendored, standard-library-only Python file. It checks the traceability chain in both directions, lints the prose rules a machine can apply (document kinds, RFC-2119 keyword placement and grammar, single canonical home, repeated citations, archived identifiers still cited, link targets, changelog bullets), regenerates the requirements, specifications, and ADR indexes and the requirement status lines from the map, prints a requirement's context bundle and the next free identifier, and tests itself against its own fixtures.
+`sdd-check` is the plugin's drift gate: one vendored, standard-library-only Python file. It checks the traceability chain in both directions, lints the prose rules a machine can apply (document kinds, RFC-2119 keyword placement and grammar, single canonical home, repeated citations, archived identifiers still cited, link targets, changelog bullets), regenerates the requirements, specifications, and ADR indexes and the requirement status lines from the map, prints a requirement's context bundle, a cited section and the next free identifier, and tests itself against its own fixtures.
 
 `/sdd-scaffold` copies it into the repository at the descriptor's `check.script` (`scripts/sdd-check.py` by default) and pins the copy's version in `check.version`. The gate refuses to pass when the vendored copy and the pin disagree, so a stale copy cannot keep a build green.
 
@@ -108,7 +108,7 @@ Run it directly with:
 
 - `sdd-check check`
 - `sdd-check generate`: rewrite the generated blocks from one source; `--verify` reports without writing
-- `sdd-check context <REQ>`: the index row, the record, the canonical section, and any open strand
+- `sdd-check context <REQ>`: the index row, the record, the canonical section, and any open strand; `sdd-check context <SPEC> §<N> [<part>]`: one cited section, or one named part of it, an outline when it is long
 - `sdd-check next-id <series>`: the next free identifier of an area, `REQ` or `ADR`, archived ones counted as taken
 - `sdd-check rules-diff <ref>`: per requirement, specification, ADR and constitution section, the keywords, list items, code spans and numbers changed since the merge base
 - `sdd-check selftest`
