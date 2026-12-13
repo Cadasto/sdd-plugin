@@ -15,7 +15,7 @@ Run the gate as [sdd-check.md](../../references/sdd-check.md) defines `sdd-check
 
 ## Mode A — context bundle for a REQ
 
-Run `context <REQ>` and present its output unchanged.
+Run `context <REQ>` (a cited section: `context <SPEC> §<N>`) and present its output unchanged.
 
 **Fallback.** Assemble by hand what `context` prints ([sdd-check.md § Commands](../../references/sdd-check.md#commands)); strands only if `use_strands`.
 

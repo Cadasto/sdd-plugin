@@ -21,7 +21,7 @@ knowledge base in which only the constitution binds).
    and a new irreversible decision as an ADR (formal); amend the constitution (informative). Amend in
    place: the sentence that holds the topic, nothing beside it.
 2. Look up ground truth before editing — the source named in .sdd.yaml (ground_truth); never guess.
-   For a requirement already in the map, `sdd-check context <REQ>` prints its bundle.
+   `sdd-check context <REQ>` prints a requirement's bundle, `context <SPEC> §<N>` a cited section.
 3. Deliver: /sdd-deliver — preconditions (formal) or a clear task (informative), workers per task,
    the first review pass into the findings file, the PR. One change per session. A maintainer's
    instruction on shipped code is code first, the sentence reconciled in the same branch.

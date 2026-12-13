@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 - Tools: `sdd-check context <REQ>` prints a canonical section over 16,000 characters as its lead text and an outline of its parts; `--full` prints it whole.
+- Agents: `sdd-implementer` and `sdd-spec-conformance-reviewer` read a cited section with `sdd-check context <SPEC> §<N>`, and so does the scaffolded `ai-workflow.md`.
 
 ## [0.25.0] - 2026-12-13
 

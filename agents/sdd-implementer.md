@@ -47,8 +47,8 @@ Load each skill the brief names with the `Skill` tool by full name (`go-coding:g
 
 ## Read the clauses before you write code
 
-The brief quotes the sentences that bind this task (`Clauses`) and where they come from. Read that
-section too: the quotes are what you must satisfy, the section is where their meaning lives. **A
+The brief quotes the sentences that bind this task (`Clauses`) and their source. Read that
+section too (`sdd-check context <SPEC> §<N>`): the quotes are what you must satisfy, the section is where their meaning lives. **A
 `Decided` line is the maintainer's call:** implement what it says, and when a quoted sentence contradicts
 it, amend that sentence in place if its file is in your `Files`, else report it and its replacement
 under Open questions; never return the task for it, and never argue from the sentence. Without a

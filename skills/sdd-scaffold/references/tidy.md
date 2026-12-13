@@ -34,7 +34,7 @@ generated block or a requirement's `status:` or `implementation:` line, and neve
      obsolete, each with the successor it would name. Code that no longer does what a live document says
      is drift, a lead for the report, never a reason to archive.
    - **Citations:** `sdd-check check --only citations`, counted per document.
-   - **Reach:** for each requirement, `sdd-check context <REQ>`; note one whose canonical section sends
+   - **Reach:** for each requirement, `sdd-check context <REQ> --full`; note one whose canonical section sends
      the reader to more than two other documents for the rules it needs. These are leads for the pull
      request; moving a rule between sections is not this pass.
 
