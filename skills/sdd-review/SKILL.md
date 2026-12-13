@@ -1,6 +1,6 @@
 ---
 name: sdd-review
-description: This skill should be used when the user asks to "run the SDD review", "review this branch", "review this PR", or "give a second opinion". Reviews the whole branch, or only what is new with --since-last, with the reviewers the profile, lane and changed files call for, writes the findings into the branch's findings file, and mirrors them to the pull request when there is one. Not for fixing findings (sdd-triage) or authoring documents (sdd-specify).
+description: This skill should be used when the user asks to "run the SDD review", "review this branch", "review this PR", "review what's new since the last pass", or "give a second opinion". Reviews the whole branch, or only what is new with --since-last, with the reviewers the profile, lane and changed files call for, writes the findings into the branch's findings file, and mirrors them to the pull request when there is one. Not for fixing findings (sdd-triage) or authoring documents (sdd-specify).
 argument-hint: "[--lane full|maintenance] [--since-last] [--pr N]"
 allowed-tools: Agent, Task, Bash, Read, Write, Edit, Grep, Glob
 ---
@@ -37,5 +37,5 @@ allowed-tools: Agent, Task, Bash, Read, Write, Edit, Grep, Glob
 
 ## Reference
 
-- [review.md](../../references/review.md) — the findings file, severity, scope, evidence, the mirror, the tool.
-- [sdd-methodology.md](../../references/sdd-methodology.md) — §1a the profiles, §12 the lanes, §13 the merge gate and the pass budget.
+- [review.md](../../references/review.md) — the findings file, severity, evidence, mirror, tool.
+- [sdd-methodology.md](../../references/sdd-methodology.md) — §1a profiles, §12 lanes, §13 merge gate and pass budget.

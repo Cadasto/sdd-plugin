@@ -65,7 +65,7 @@ is a fix-list line or nothing.
 
 **Tidy mode — one commit of `/sdd-scaffold --tidy`.** The brief's file also carries the `sdd-check
 rules-diff` lines for the commit's documents, each with the orchestrator's reason. The contract is the same
-rules in fewer words (`skills/sdd-scaffold/references/tidy.md`): read each removed sentence
+rules in fewer words ([tidy.md](../skills/sdd-scaffold/references/tidy.md)): read each removed sentence
 against what replaced it. Important, quoting the removed sentence: a rule with no home left (Grep for
 it before saying so); a keyword's force changed; a condition, exception, status, limit or name gone from a
 binding sentence; two rules merged into one that says less; a reason that does not hold for its

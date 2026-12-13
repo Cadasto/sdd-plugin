@@ -41,7 +41,9 @@ A complete brief follows `references/templates/brief.md` and carries seven thing
 
 If one of the seven is missing, name the missing part and return the task unstarted.
 
-**A `Finding` field** carries a triage fix or a backlog item: repeat its `path:line` and sentence in your report, so the orchestrator can flip it against your commit. A backlog item is a lead: verify it first, and report a stale one instead of changing code for it. Load each skill the brief names with the `Skill` tool by full name (`go-coding:go-testing`), or else Glob the installed plugins for `skills/go-testing/SKILL.md`; a skill not found goes under Open questions. Of the narrower skills a router skill points to, load only those this task's change needs.
+**A `Finding` field** carries a triage fix or a backlog item: repeat its `path:line` and sentence in your report, so the orchestrator can flip it against your commit. A backlog item is a lead: verify it first, and report a stale one instead of changing code for it.
+
+Load each skill the brief names with the `Skill` tool by full name (`go-coding:go-testing`), or else Glob the installed plugins for `skills/go-testing/SKILL.md`; a skill not found goes under Open questions. Of the narrower skills a router skill points to, load only those this task's change needs.
 
 ## Read the clauses before you write code
 

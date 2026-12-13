@@ -6,10 +6,10 @@ beside its home, a paragraph that cites the same section three times. Each one i
 pays for on every read. The pass removes them: archive the dead, then cut and compact one document at a
 time, each checked. It runs on request, never inside a delivery, so it costs a normal pull request nothing.
 
-`<check.script>`, `sdd-check <cmd>` and `<plugin-root>` mean what they mean in
-`skills/sdd-scaffold/SKILL.md`. The rules it applies have one home each: the archive in
-[sdd-methodology.md](../../../references/sdd-methodology.md) §6, citations in [artefact-prose.md](../../../references/artefact-prose.md), the
-gate's families and `rules-diff` in [sdd-check.md](../../../references/sdd-check.md).
+`<check.script>` means what it means in [SKILL.md](../SKILL.md). Each rule the pass applies has one
+home: the archive in [sdd-methodology.md](../../../references/sdd-methodology.md) §6, citations in
+[artefact-prose.md](../../../references/artefact-prose.md), `sdd-check <cmd>`, the gate's families and
+`rules-diff` in [sdd-check.md](../../../references/sdd-check.md).
 
 ## The contract
 

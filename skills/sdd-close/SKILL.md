@@ -1,6 +1,6 @@
 ---
 name: sdd-close
-description: This skill should be used when the user asks to "close out REQ-…", "close out PR N", "write the PR body", "mark the PR ready", "the PR is merged, clean up", or "remove the merged branch and its worktree". Closes out a delivered change in its pull request, fixes the small outside defects and carries the leftover defects to the backlog, and after the merge removes the branch, its worktree and its findings file. Never merges or closes a pull request. Not for delivering (sdd-deliver) or working findings (sdd-triage).
+description: This skill should be used when the user asks to "close out REQ-…", "close out PR N", "write the PR body", "mark the PR ready", "the PR is merged, clean up", or "remove the merged branch and its worktree". Closes out a delivered change in its pull request, fixes the small outside defects and carries the leftover defects to the backlog, and after the merge removes the branch, its worktree and its findings file. Never merges or closes a pull request. Not for delivering (sdd-deliver), working findings, or the backlog harvest across merged pull requests (sdd-triage --backlog).
 argument-hint: "[PR number | REQ-id | merged branch]"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob
 ---

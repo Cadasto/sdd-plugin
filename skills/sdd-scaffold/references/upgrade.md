@@ -1,14 +1,14 @@
 # Scaffold upgrade: topping up an existing repository
 
-`/sdd-scaffold --upgrade` brings a repository scaffolded by an earlier plugin version up to the current scaffold. It runs when `--upgrade` is given, and without the flag whenever `docs/.sdd.yaml` exists but has no `check:` block (a repository scaffolded before the gate existed). It keeps the fresh path's non-destructive contract: never touch a descriptor key that already exists or a document body that already has content, only add what is missing, and report exactly what changed so a maintainer can predict the run before starting it. The steps are ordered by dependency: the descriptor gains its `check:` block before anything writes into it. `<plugin-root>` and `<check.script>` mean what they mean in `skills/sdd-scaffold/SKILL.md`; `sdd-check <cmd>` is shorthand as `references/sdd-check.md` defines it.
+`/sdd-scaffold --upgrade` brings a repository scaffolded by an earlier plugin version up to the current scaffold. It runs when `--upgrade` is given, and without the flag whenever `docs/.sdd.yaml` exists but has no `check:` block (scaffolded before the gate existed). It keeps the fresh path's non-destructive contract: never touch a descriptor key that already exists or a document body that already has content, only add what is missing, and report exactly what changed so a maintainer can predict the run before starting it. The steps are ordered by dependency: the descriptor gains its `check:` block before anything writes into it. `<plugin root>` and `<check.script>` mean what they mean in [SKILL.md](../SKILL.md); `sdd-check <cmd>` is shorthand as [sdd-check.md](../../../references/sdd-check.md) defines it.
 
 ## 1. Add missing descriptor keys
 
-Compare `docs/.sdd.yaml` against the template's key set (`references/templates/sdd.yaml`) and add any key the repository is missing, with the template's default value: `excluded_areas`, `doc_kinds`, `default_mode`, the `check:` block (including `script`, default `scripts/sdd-check.py`, and `version`), the `hooks:` block, and the `agents:` block. Add missing keys inside an existing `check:` block too. Never edit a key that is already there, whatever its value.
+Compare `docs/.sdd.yaml` against the template's key set ([templates/sdd.yaml](../../../references/templates/sdd.yaml)) and add any key the repository is missing, with the template's default value: `excluded_areas`, `doc_kinds`, `default_mode`, the `check:` block (including `script`, default `scripts/sdd-check.py`, and `version`), the `hooks:` block, and the `agents:` block. Add missing keys inside an existing `check:` block too. Never edit a key that is already there, whatever its value.
 
 ## 2. Re-vendor and pin
 
-Compare the plugin's tool version (`python3 <plugin-root>/tools/sdd-check.py --version`, or the `__version__` line without Python 3.11 or newer) against `check.version`.
+Compare the plugin's tool version (`python3 <plugin root>/tools/sdd-check.py --version`, or the `__version__` line without Python 3.11 or newer) against `check.version`.
 
 - Plugin's copy newer, or `check.script` missing: copy the plugin's copy over `check.script` (creating it and its parents if this repository never vendored one), `chmod +x`, and write the new version into `check.version`.
 - The two agree: do nothing.
@@ -16,7 +16,7 @@ Compare the plugin's tool version (`python3 <plugin-root>/tools/sdd-check.py --v
 
 When the copy replaces a gate at 0.18.0 or older, say in the report that the gate now needs Python 3.11 or newer, in CI and on every machine that runs it; the older gate ran on Python 3.9.
 
-The pin itself is owned by `references/sdd-check.md` § Vendoring and the version pin.
+The pin itself is owned by [sdd-check.md](../../../references/sdd-check.md) § Vendoring and the version pin.
 
 ## 3. Add the starter changelog and the `/.sdd/` ignore line, if missing
 
@@ -35,7 +35,7 @@ These changes edit what the repository already has, so each is proposed and appl
 - **Process documents, section by section; never re-emitted.** `docs/ai-workflow.md`, `docs/development-process.md`, and the pull-request template wherever it already is (`.github/`, `docs/`, the root, `.azuredevops/` or `.vsts/`, any case; never a second one). The template is compared with its `<build_entrypoint>`, `<ci_target>` and `<spec_check_target>` filled from the descriptor. For each section where the repository's text differs from it (the opening paragraph, § Review, § Orchestration, § The PR body), show the two side by side and change only that section on the maintainer's yes; a section the repository lacks is added. Everything else stays the repository's own, its own checklist policy included.
 - **Plans.** Offer `kind: plan` to a tracked plan under `docs/` that has no `kind:` (a `plans/` folder, or a file the maintainer names), which takes it out of the gate; nothing else in it changes. A plan where requirements, specifications or ADRs live is named, so the maintainer moves it.
 - **Worker worktrees.** Where `worktree_per_worker: true` still carries the old template comment `# parallel, mutating tasks only`, propose the current template line (`false`: parallel workers share the branch); either answer takes the current comment, so it is asked once.
-- **Backlog.** Offer to fold a hand-kept list of leftovers the maintainer names (a git-ignored `.sdd/open-backlog.md`, say) into `docs/backlog.md` in its format (`references/review.md` § The backlog), each item checked against the default branch first and dropped when done.
+- **Backlog.** Offer to fold a hand-kept list of leftovers the maintainer names (a git-ignored `.sdd/open-backlog.md`, say) into `docs/backlog.md` in its format ([review.md](../../../references/review.md) § The backlog), each item checked against the default branch first and dropped when done.
 
 ## 4. Add missing `kind:` frontmatter
 
@@ -43,7 +43,7 @@ The scope is closed: exactly nine files. The six process documents the scaffold 
 
 ## 5. Add missing generated markers
 
-For each of the three index READMEs that carries a hand-written table but no marker pair, wrap the existing table in the matching markers (`requirements-index`, `specifications-index` or `adr-index`; the marker format is owned by `references/traceability-schema.md` §4). Wrapping only adds the marker comments; it does not rewrite the table. A README with no table is skipped; one with two tables, or an opening marker and no close, is left alone and named in the report rather than guessed at.
+For each of the three index READMEs that carries a hand-written table but no marker pair, wrap the existing table in the matching markers (`requirements-index`, `specifications-index` or `adr-index`; the marker format is owned by [traceability-schema.md](../../../references/traceability-schema.md) §4). Wrapping only adds the marker comments; it does not rewrite the table. A README with no table is skipped; one with two tables, or an opening marker and no close, is left alone and named in the report rather than guessed at.
 
 ## 6. Wire the build target
 
@@ -51,10 +51,10 @@ If the `spec_check_target` does not already run the vendored gate, propose the f
 
 ## 7. Regenerate
 
-Run `sdd-check generate --verify` (without Python 3.11 or newer, skip this step and say the regeneration could not run here). `--verify` writes nothing and exits 1 on any staleness, which is expected right after step 5 wrapped a table, so read the output, not the exit code (`references/sdd-check.md` § `--verify`).
+Run `sdd-check generate --verify` (without Python 3.11 or newer, skip this step and say the regeneration could not run here). `--verify` writes nothing and exits 1 on any staleness, which is expected right after step 5 wrapped a table, so read the output, not the exit code ([sdd-check.md](../../../references/sdd-check.md) § `--verify`).
 
-- A `map-schema` error is not a refusal: the real run leaves the requirements index and the detail-file status lines as they are, still regenerates the specifications and ADR indexes, and exits 1 (`references/sdd-check.md` § What a writing run refuses). Report each map finding for the maintainer to fix, for instance a withdrawn requirement takes `implementation: retired` with `status: deprecated` (`references/traceability-schema.md` § Record fields), and rerun this step once it is fixed.
-- Act on each `refused — …` line as `references/sdd-check.md` § What a writing run refuses directs, then rerun this step.
+- A `map-schema` error is not a refusal: the real run leaves the requirements index and the detail-file status lines as they are, still regenerates the specifications and ADR indexes, and exits 1 ([sdd-check.md](../../../references/sdd-check.md) § What a writing run refuses). Report each map finding for the maintainer to fix, for instance a withdrawn requirement takes `implementation: retired` with `status: deprecated` ([traceability-schema.md](../../../references/traceability-schema.md) § Record fields), and rerun this step once it is fixed.
+- Act on each `refused — …` line as [sdd-check.md](../../../references/sdd-check.md) § What a writing run refuses directs, then rerun this step.
 
 When `--verify` prints no refusal, run the real `sdd-check generate`, then `sdd-check check`, and read its output.
 

@@ -27,7 +27,7 @@ Read `docs/.sdd.yaml` first: `profile`, `paths.*`, `doc_kinds`, `use_strands`, `
 
 ## Guardrails
 
-- **Ask the maintainer in plain words: the decision, the options, a recommendation;** with `SDD_HEADLESS=1`, through `sdd-pr ask`.
+- **Ask the maintainer in plain words: the decision, the options, a recommendation;** with `SDD_HEADLESS=1`, through `sdd-pr ask` ([headless.md](../../references/headless.md#questions)).
 - **Never settle an open question silently**, never hand-edit a generated block; one idea per run.
 
 ## Reference
