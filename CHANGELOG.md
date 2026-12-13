@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-13
+
+Archived identifiers stay reserved. `sdd-check next-id` gives the next free identifier, counting the archive page, and `/sdd-specify` assigns identifiers with it; the `archive` error no longer offers deleting the archive line, `context` on an archived id prints its archive row, and released changelog sections stop warning about the ids they cite. Re-vendor the gate with `/sdd-scaffold --upgrade`; no skill's workflow changes.
+
 ### Added
 - Tools: `sdd-check next-id <series>` prints the next free identifier, counting the archive page, and `/sdd-specify` assigns identifiers with it.
 

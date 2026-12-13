@@ -2,6 +2,12 @@
 
 This page is for maintainers of a repository scaffolded by an earlier version of the plugin. It lists, per release, what changed for an existing repository and the steps to bring it up to date, by `/sdd-scaffold --upgrade` or by hand. A repository that has never been scaffolded starts from the [quick start](quick-start.md) instead.
 
+## From 0.24.0 to 0.25.0
+
+Run `/sdd-scaffold --upgrade` to re-vendor the gate. A line of a released changelog section that cites an archived
+identifier stops warning, and `sdd-check next-id <series>` gives the next free identifier, archived ones counted.
+Nothing else has to change.
+
 ## From 0.23.x to 0.24.0
 
 1. **Re-vendor the gate.** Run `/sdd-scaffold --upgrade`: it copies the new gate over `check.script` and
